@@ -564,6 +564,20 @@ public sealed class PaychecksApiTests
     }
 
     [Fact]
+    public async Task Deposit_before_the_reference_anchor_is_accepted_on_the_reference_slot()
+    {
+        await using var app = new PaycheckTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-pre-anchor@example.com");
+        using var created = await owner.Client.PostAsJsonAsync("/api/paychecks",
+            Manual(schedule: new BiweeklyPaycheckSchedule(new(2026, 9, 10))));
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var early = await app.SeedInflowAsync(owner.Id, "Early", 900m, new(2026, 9, 7));
+        using var ok = await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts",
+            new { slotAnchor = "2026-09-10", existingInflowId = early.Id, newInflow = (object?)null });
+        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+    }
+
+    [Fact]
     public async Task Deposit_older_than_the_previous_slot_and_uneven_schedules_follow_the_nearest_anchor()
     {
         await using var app = new PaycheckTestApplication();

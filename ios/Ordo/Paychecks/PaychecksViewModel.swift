@@ -313,7 +313,7 @@ final class PaychecksViewModel {
             case .new:
                 if session.draft.date != before.date || before.source != .new { pickDate = session.draft.date }
             case .existing:
-                if session.draft.existingInflowId != before.existingInflowId,
+                if session.draft.existingInflowId != before.existingInflowId || before.source != .existing,
                    let id = session.draft.existingInflowId, case .loaded(let deposits) = depositsState {
                     pickDate = deposits.first(where: { $0.id == id })?.date
                 }

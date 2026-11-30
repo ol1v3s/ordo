@@ -133,6 +133,10 @@ import Testing
         #expect(model.receipt?.draft.slotAnchor == current)
         model.editReceipt { $0.existingInflowId = 8 }
         #expect(model.receipt?.draft.slotAnchor == previous)
+        model.editReceipt { $0.source = .new }
+        #expect(model.receipt?.draft.slotAnchor == current) // the new deposit's date (2026-10-17)
+        model.editReceipt { $0.source = .existing }
+        #expect(model.receipt?.draft.slotAnchor == previous) // the remembered deposit re-picks its slot
     }
 
     @Test func aDepositClaimedByAnotherScheduleCannotBeSent() async {
