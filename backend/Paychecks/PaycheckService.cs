@@ -325,9 +325,13 @@ public sealed class PaycheckService(
                     ?? throw new ReceiptUnavailableException();
                 if (await context.PaycheckOccurrences.AnyAsync(value => value.AccountInflowId == inflow.Id, cancellationToken))
                     throw new ReceiptUnavailableException();
+                if (!IsNearestSlot(PaycheckProfileRules.ReadSchedule(profile), request.SlotAnchor.Value, inflow.Date))
+                    return Fail<RecordPaycheckReceiptResponse>("receipt_date_invalid", "The observed date is closer to a different paycheck slot.");
             }
             else
             {
+                if (!IsNearestSlot(PaycheckProfileRules.ReadSchedule(profile), request.SlotAnchor.Value, request.NewInflow!.Date!.Value))
+                    return Fail<RecordPaycheckReceiptResponse>("receipt_date_invalid", "The observed date is closer to a different paycheck slot.");
                 inflow = new AccountInflow
                 {
                     OwnerId = ownerId, Description = normalizedDescription!, Amount = request.NewInflow!.Amount!.Value,
@@ -371,6 +375,20 @@ public sealed class PaycheckService(
             await ResetAsync(transaction);
             return Fail<RecordPaycheckReceiptResponse>("receipt_failed", "The paycheck receipt could not be recorded.");
         }
+    }
+
+    // A deposit belongs to its nearest schedule anchor; an exact tie keeps either side valid.
+    private static bool IsNearestSlot(PaycheckSchedule schedule, DateOnly slot, DateOnly date)
+    {
+        var selected = Math.Abs(date.DayNumber - slot.DayNumber);
+        var previous = PaycheckScheduleEngine.PreviousAnchorBefore(schedule, date);
+        var next = PaycheckScheduleEngine.FirstAnchorOnOrAfter(schedule, date);
+        foreach (var other in new DateOnly?[] { previous, next })
+        {
+            if (other is null || other.Value == slot) continue;
+            if (Math.Abs(date.DayNumber - other.Value.DayNumber) < selected) return false;
+        }
+        return true;
     }
 
     public async Task<PaycheckOperation<PaycheckProfileDto>> RemoveReceiptAsync(

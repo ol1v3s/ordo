@@ -472,6 +472,136 @@ public sealed class PaychecksApiTests
     }
 
     [Fact]
+    public async Task Late_deposit_is_blocked_on_current_slot_and_accepted_on_previous_for_every_source()
+    {
+        await using var app = new PaycheckTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-nearest-slot@example.com");
+        var id = (await CreateManualAsync(owner.Client, "Nearest payroll")).GetProperty("id").GetGuid();
+        var late = await app.SeedInflowAsync(owner.Id, "Late existing", 900m, new(2026, 8, 20));
+        var imported = await app.SeedInflowAsync(owner.Id, "Late imported", 900m, new(2026, 8, 20));
+        await SeedImportedAsync(app, owner.Id, imported);
+
+        foreach (var inflowId in new[] { late.Id, imported.Id })
+            await AssertErrorAsync(await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts",
+                new { slotAnchor = "2026-09-10", existingInflowId = inflowId, newInflow = (object?)null }),
+                HttpStatusCode.BadRequest, "receipt_date_invalid");
+        await AssertErrorAsync(await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts", new
+        {
+            slotAnchor = "2026-09-10", existingInflowId = (int?)null,
+            newInflow = new { description = "Late new", amount = 5m, date = "2026-08-20" }
+        }), HttpStatusCode.BadRequest, "receipt_date_invalid");
+        Assert.Equal(2, await CountAsync(app, db => db.AccountInflows.CountAsync()));
+        Assert.Equal(0, await CountAsync(app, db => db.PaycheckOccurrences.CountAsync()));
+
+        using var accepted = await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts",
+            new { slotAnchor = "2026-08-10", existingInflowId = late.Id, newInflow = (object?)null });
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        Assert.Equal(10, (await accepted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("receipt").GetProperty("timingOffsetDays").GetInt32());
+    }
+
+    [Fact]
+    public async Task Late_link_to_previous_slot_keeps_the_due_paycheck_on_home()
+    {
+        await using var app = new PaycheckTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-home-due@example.com");
+        var id = (await CreateManualAsync(owner.Client, "Due payroll")).GetProperty("id").GetGuid();
+        var late = await app.SeedInflowAsync(owner.Id, "Late deposit", 900m, new(2026, 8, 20));
+        using var linked = await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts",
+            new { slotAnchor = "2026-08-10", existingInflowId = late.Id, newInflow = (object?)null });
+        Assert.Equal(HttpStatusCode.Created, linked.StatusCode);
+        var home = await owner.Client.GetFromJsonAsync<JsonElement>("/api/home?activityThroughDate=2026-09-10");
+        var due = home.GetProperty("paycheckAttention").GetProperty("items").EnumerateArray()
+            .Select(value => value.GetProperty("paycheckProfileId").GetGuid());
+        Assert.Contains(id, due);
+    }
+
+    [Fact]
+    public async Task Exact_retry_of_an_old_mislinked_receipt_still_succeeds()
+    {
+        await using var app = new PaycheckTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-old-bad-link@example.com");
+        var id = (await CreateManualAsync(owner.Client, "Retry payroll")).GetProperty("id").GetGuid();
+        var inflow = await app.SeedInflowAsync(owner.Id, "Old bad link", 900m, new(2026, 8, 20));
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+            var row = await db.AccountInflows.SingleAsync(value => value.Id == inflow.Id);
+            db.PaycheckOccurrences.Add(new PaycheckOccurrence
+            {
+                PaycheckProfileId = id, AccountInflowId = inflow.Id, OwnerId = owner.Id,
+                Kind = PaycheckOccurrenceKind.RecordedReceipt, EvidenceRevisionAtAssignment = row.PaycheckEvidenceRevision,
+                SlotAnchor = new(2026, 9, 10), TimingOffsetDays = -21, LinkedAt = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc)
+            });
+            await db.SaveChangesAsync();
+        }
+        using var retry = await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts",
+            new { slotAnchor = "2026-09-10", existingInflowId = inflow.Id, newInflow = (object?)null });
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.True((await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("alreadyRecorded").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Exact_tie_between_two_anchors_is_accepted_on_either_slot()
+    {
+        await using var app = new PaycheckTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-tie@example.com");
+        using var created = await owner.Client.PostAsJsonAsync("/api/paychecks",
+            Manual(schedule: new BiweeklyPaycheckSchedule(new(2026, 8, 28))));
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var tie = await app.SeedInflowAsync(owner.Id, "Tie", 900m, new(2026, 9, 4));
+        using var linked = await owner.Client.PostAsJsonAsync($"/api/paychecks/{id}/receipts",
+            new { slotAnchor = "2026-09-11", existingInflowId = tie.Id, newInflow = (object?)null });
+        Assert.Equal(HttpStatusCode.Created, linked.StatusCode);
+        using var second = await owner.Client.PostAsJsonAsync("/api/paychecks",
+            Manual("Second", new BiweeklyPaycheckSchedule(new(2026, 8, 28))));
+        var secondId = (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        using var other = await owner.Client.PostAsJsonAsync($"/api/paychecks/{secondId}/receipts", new
+        {
+            slotAnchor = "2026-08-28", existingInflowId = (int?)null,
+            newInflow = new { description = "Tie new", amount = 5m, date = "2026-09-04" }
+        });
+        Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task Deposit_older_than_the_previous_slot_and_uneven_schedules_follow_the_nearest_anchor()
+    {
+        await using var app = new PaycheckTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-uneven@example.com");
+        var monthly = (await CreateManualAsync(owner.Client, "Monthly")).GetProperty("id").GetGuid();
+        var old = await app.SeedInflowAsync(owner.Id, "Too old", 900m, new(2026, 7, 10));
+        await AssertErrorAsync(await owner.Client.PostAsJsonAsync($"/api/paychecks/{monthly}/receipts",
+            new { slotAnchor = "2026-08-10", existingInflowId = old.Id, newInflow = (object?)null }),
+            HttpStatusCode.BadRequest, "receipt_date_invalid");
+
+        using var monthEnd = await owner.Client.PostAsJsonAsync("/api/paychecks",
+            Manual("Month end", new MonthlyPaycheckSchedule(PaycheckMonthAnchor.MonthEnd)));
+        var monthEndId = (await monthEnd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var midMonth = await app.SeedInflowAsync(owner.Id, "Mid month", 900m, new(2026, 9, 12));
+        await AssertErrorAsync(await owner.Client.PostAsJsonAsync($"/api/paychecks/{monthEndId}/receipts",
+            new { slotAnchor = "2026-09-30", existingInflowId = midMonth.Id, newInflow = (object?)null }),
+            HttpStatusCode.BadRequest, "receipt_date_invalid");
+        using var ok = await owner.Client.PostAsJsonAsync($"/api/paychecks/{monthEndId}/receipts",
+            new { slotAnchor = "2026-08-31", existingInflowId = midMonth.Id, newInflow = (object?)null });
+        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+
+        using var semi = await owner.Client.PostAsJsonAsync("/api/paychecks", Manual("Semi",
+            new SemimonthlyPaycheckSchedule(PaycheckMonthAnchor.DayOfMonth(5), PaycheckMonthAnchor.DayOfMonth(20))));
+        var semiId = (await semi.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await AssertErrorAsync(await owner.Client.PostAsJsonAsync($"/api/paychecks/{semiId}/receipts", new
+        {
+            slotAnchor = "2026-09-20", existingInflowId = (int?)null,
+            newInflow = new { description = "Semi", amount = 5m, date = "2026-09-12" }
+        }), HttpStatusCode.BadRequest, "receipt_date_invalid");
+        using var semiOk = await owner.Client.PostAsJsonAsync($"/api/paychecks/{semiId}/receipts", new
+        {
+            slotAnchor = "2026-09-05", existingInflowId = (int?)null,
+            newInflow = new { description = "Semi", amount = 5m, date = "2026-09-12" }
+        });
+        Assert.Equal(HttpStatusCode.Created, semiOk.StatusCode);
+    }
+
+    [Fact]
     public async Task Receipt_validation_and_protected_confirmation_unlink_fail_closed()
     {
         await using var app = new PaycheckTestApplication();
