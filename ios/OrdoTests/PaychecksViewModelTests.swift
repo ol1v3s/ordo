@@ -101,7 +101,7 @@ import Testing
     }
 
     @Test func linkingASavedDepositSendsTheExistingId() async {
-        let (model, service) = await setup(deposits: [PaycheckFixtures.deposit(9)])
+        let (model, service) = await setup(deposits: [PaycheckFixtures.deposit(9, date: "2026-10-16")])
         openNewDeposit(model)
         model.editReceipt { $0.source = .existing }
         _ = await waitUntil { await MainActor.run { model.depositsState != .loading && model.depositsState != .idle } }
@@ -113,6 +113,30 @@ import Testing
         await model.settled()
         guard case .record(_, let body) = service.writes[0].operation else { Issue.record("not record"); return }
         #expect(String(decoding: body, as: UTF8.self) == #"{"existingInflowId":9,"slotAnchor":"2026-10-16"}"#)
+    }
+
+    @Test func theSlotFollowsTheDepositDateAndAManualPickSticks() async {
+        let (model, _) = await setup(deposits: [PaycheckFixtures.deposit(8, date: "2026-10-02"), PaycheckFixtures.deposit(9, date: "2026-10-16")])
+        openNewDeposit(model)
+        let previous = PaycheckFixtures.date("2026-10-02"), current = PaycheckFixtures.date("2026-10-16")
+        model.editReceipt { $0.date = PaycheckFixtures.date("2026-10-03") }
+        #expect(model.receipt?.draft.slotAnchor == previous)
+        model.editReceipt { $0.date = PaycheckFixtures.date("2026-10-17") }
+        #expect(model.receipt?.draft.slotAnchor == current)
+        model.editReceipt { $0.slotAnchor = previous }
+        model.editReceipt { $0.amountText = "5.00" }
+        #expect(model.receipt?.draft.slotAnchor == previous)
+        model.editReceipt { $0.source = .existing }
+        _ = await waitUntil { await MainActor.run { model.depositsState != .loading && model.depositsState != .idle } }
+        #expect(model.receipt?.draft.slotAnchor == previous) // nothing chosen keeps the pick
+        model.editReceipt { $0.existingInflowId = 9 }
+        #expect(model.receipt?.draft.slotAnchor == current)
+        model.editReceipt { $0.existingInflowId = 8 }
+        #expect(model.receipt?.draft.slotAnchor == previous)
+        model.editReceipt { $0.source = .new }
+        #expect(model.receipt?.draft.slotAnchor == current) // the new deposit's date (2026-10-17)
+        model.editReceipt { $0.source = .existing }
+        #expect(model.receipt?.draft.slotAnchor == previous) // the remembered deposit re-picks its slot
     }
 
     @Test func aDepositClaimedByAnotherScheduleCannotBeSent() async {

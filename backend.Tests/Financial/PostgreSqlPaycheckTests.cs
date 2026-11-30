@@ -416,6 +416,43 @@ public sealed class PostgreSqlPaycheckTests
     }
 
     [PostgreSqlFact]
+    public async Task Late_receipt_is_blocked_on_current_slot_accepted_on_previous_and_retries_exactly()
+    {
+        await using var app = new FixedDatePostgreSqlPaycheckApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("paycheck-late-link@example.com");
+        using var creation = await owner.Client.PostAsJsonAsync("/api/paychecks", new
+        {
+            displayName = "Synthetic payroll",
+            schedule = new
+            {
+                cadence = "monthly", referenceAnchorDate = (string?)null,
+                firstMonthAnchor = new { kind = "day_of_month", day = 10 }, secondMonthAnchor = (object?)null
+            },
+            windowBeforeDays = 1, windowAfterDays = 1,
+            amount = new { mode = "fixed", fixedAmount = 1000m, minimumAmount = (decimal?)null, maximumAmount = (decimal?)null }
+        });
+        creation.EnsureSuccessStatusCode();
+        var profileId = (await creation.Content.ReadFromJsonAsync<PaycheckProfileDto>())!.Id;
+        var late = new NewPaycheckReceiptInflowDto("Late payroll", 1001.25m, new DateOnly(2026, 8, 20));
+
+        using var blocked = await owner.Client.PostAsJsonAsync($"/api/paychecks/{profileId}/receipts",
+            new RecordPaycheckReceiptRequest(new DateOnly(2026, 9, 10), null, late));
+        Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        using (var scope = app.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+            Assert.Equal(0, await context.AccountInflows.CountAsync());
+            Assert.Equal(0, await context.PaycheckOccurrences.CountAsync());
+        }
+
+        var accepted = new RecordPaycheckReceiptRequest(new DateOnly(2026, 8, 10), null, late);
+        using var created = await owner.Client.PostAsJsonAsync($"/api/paychecks/{profileId}/receipts", accepted);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var retry = await owner.Client.PostAsJsonAsync($"/api/paychecks/{profileId}/receipts", accepted);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+    }
+
+    [PostgreSqlFact]
     public async Task Concurrent_identical_receipt_requests_reconcile_to_one_inflow_and_one_slot_link()
     {
         await using var app = new FixedDatePostgreSqlPaycheckApplication();
