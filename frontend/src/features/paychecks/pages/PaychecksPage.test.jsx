@@ -348,6 +348,45 @@ describe("Paychecks page", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Deposit linked to this pay schedule.");
   });
 
+  it("defaults the slot to the pay date the deposit date belongs to and lets a manual pick stick", async () => {
+    const user = userEvent.setup();
+    loadState({ paychecks: [makePaycheck()] });
+    await renderPage();
+    await user.click(screen.getByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    const panel = screen.getByRole("region", { name: "Deposit to link to Acme Payroll" });
+    const slot = within(panel).getAllByRole("combobox")[0];
+    const date = within(panel).getByLabelText("Date");
+    await user.clear(date);
+    await user.type(date, "2026-07-10");
+    expect(slot).toHaveValue("2026-07-10");
+    await user.clear(date);
+    await user.type(date, "2026-08-10");
+    expect(slot).toHaveValue("2026-08-10");
+    await user.selectOptions(slot, "2026-07-10");
+    await user.clear(within(panel).getByLabelText("Amount"));
+    await user.type(within(panel).getByLabelText("Amount"), "10");
+    expect(slot).toHaveValue("2026-07-10");
+  });
+
+  it("re-picks the slot when a different existing deposit is chosen", async () => {
+    const user = userEvent.setup();
+    const profile = makePaycheck();
+    loadState({ paychecks: [profile] });
+    inflowsApi.getAll.mockResolvedValue({ data: [
+      { id: 501, description: "Old deposit", amount: 2500, date: "2026-07-10" },
+      { id: 502, description: "New deposit", amount: 2500, date: "2026-08-10" },
+    ] });
+    await renderPage();
+    await user.click(screen.getByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    const panel = screen.getByRole("region", { name: "Deposit to link to Acme Payroll" });
+    await user.click(within(panel).getByRole("radio", { name: "Use a saved deposit" }));
+    const slot = within(panel).getAllByRole("combobox")[0];
+    await user.click(await within(panel).findByRole("radio", { name: /Old deposit/ }));
+    expect(slot).toHaveValue("2026-07-10");
+    await user.click(within(panel).getByRole("radio", { name: /New deposit/ }));
+    expect(slot).toHaveValue("2026-08-10");
+  });
+
   it("preserves the exact receipt draft and slot after an uncertain result is checked", async () => {
     const user = userEvent.setup();
     const profile = makePaycheck();

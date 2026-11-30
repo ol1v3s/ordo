@@ -15,6 +15,7 @@ import InflowForm from "../../inflows/components/InflowForm";
 import { inflowsApi } from "../../inflows/api/inflowsApi";
 import { initialInflowDraft, validateInflow } from "../../inflows/utils/inflowForm";
 import { isCalendarDate, isUnsafeNumericAmount, parseAmount } from "../utils/paycheckForm";
+import { pickReceiptSlot } from "../utils/receiptSlot";
 import { computeSuggestions } from "../utils/paycheckSuggestions";
 import { parseDismissal, useSuggestionDismissals } from "../utils/suggestionDismissals";
 import "../../../styles/inflows.css";
@@ -63,7 +64,6 @@ function ReceiptPanel({ profile, busy, submitDisabled, onSubmit, onCancel }) {
   const { t } = useTranslation("paychecks");
   const { locale } = useLocale();
   const fixed = profile.amount?.mode === "fixed" ? profile.amount.fixedAmount : null;
-  const [selectedSlot, setSelectedSlot] = useState(() => profile.receiptSlots?.[0] ?? null);
   const [mode, setMode] = useState("new");
   const [draft, setDraft] = useState(() => ({
     ...initialInflowDraft(), description: profile.displayName,
@@ -74,6 +74,18 @@ function ReceiptPanel({ profile, busy, submitDisabled, onSubmit, onCancel }) {
   const [inflowError, setInflowError] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [search, setSearch] = useState("");
+  const [selectedSlot, setSelectedSlot] = useState(() => pickReceiptSlot(profile.receiptSlots, draft.date));
+
+  // Re-pick only when the deposit date changes (a complete valid new date, or a
+  // different existing deposit). A manual slot choice sticks until then.
+  const chosenInflow = mode === "existing" ? inflows.find((row) => String(row.id) === selectedId) : null;
+  const pickDate = mode === "new" ? (isCalendarDate(draft.date) ? draft.date : null) : chosenInflow?.date ?? null;
+  const slotsRef = useRef(profile.receiptSlots);
+  slotsRef.current = profile.receiptSlots;
+  useEffect(() => {
+    if (!pickDate) return;
+    setSelectedSlot(pickReceiptSlot(slotsRef.current, pickDate));
+  }, [pickDate]);
 
   useEffect(() => {
     if (mode !== "existing" || inflows.length || inflowError) return;
