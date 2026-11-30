@@ -155,8 +155,13 @@ Recording a receipt is active-profile-only and uses one of two explicit sources:
 create a validated `AccountInflow` in the same transaction, or link an existing
 owner-scoped unclaimed inflow. The backend accepts only its derived current or
 immediately previous unoccupied schedule slot. Weekly/biweekly receipt slots do
-not precede their persisted reference anchor. Exact normalized new-inflow
-content or an exact existing inflow/profile/slot retry returns the existing link;
+not precede their persisted reference anchor. A new link must also use the
+deposit's nearest schedule anchor: it is rejected with `receipt_date_invalid`
+when another engine anchor (the previous one before the date, or the first on or
+after it) is strictly nearer to the deposit date than the selected slot. An exact
+tie is allowed. Exact normalized new-inflow
+content or an exact existing inflow/profile/slot retry returns the existing link,
+even for an older link that would fail the nearest-anchor rule;
 conflicting concurrent claims roll back without duplicate cash. Removing a
 `RecordedReceipt` link is idempotent and leaves the inflow intact, including
 after the profile is paused or ended. Confirmation-evidence links are protected
@@ -209,6 +214,10 @@ Active profile responses also expose up to two backend-derived unoccupied
 receipt slots: the current projected anchor and its immediately preceding
 schedule anchor. Linking a receipt naturally advances the unchanged projector
 because all linked occurrence anchors participate in the maximum confirmed slot.
+The nearest-anchor receipt rule keeps a late deposit from linking to the next
+slot, so the latest linked anchor never jumps ahead of a due paycheck. Clients
+default the slot to the one whose expected range contains the deposit date, else
+the nearest offered anchor (a tie picks the earlier).
 An expected date passing by itself never creates an inflow or occurrence.
 
 The Stage 4 migration is additive and has no backfill. An ordinary application
