@@ -10,6 +10,18 @@ enum ReceiptWarning: Equatable, Sendable {
     case differsFromFixed, expectedRangeNeedsReview, outsideRange
 }
 
+enum ReceiptSlotPicker {
+    /// The offered slot a deposit belongs to: the one whose expected range contains the date, else
+    /// the nearest anchor (a tie picks the earlier one). No slots gives nil.
+    static func pick(_ slots: [PaycheckSlot], for date: CalendarDate) -> PaycheckSlot? {
+        if let inRange = slots.first(where: { $0.earliest <= date && date <= $0.latest }) { return inRange }
+        return slots.min { lhs, rhs in
+            let left = abs(date.days(since: lhs.anchor)), right = abs(date.days(since: rhs.anchor))
+            return left != right ? left < right : lhs.anchor < rhs.anchor
+        }
+    }
+}
+
 /// The "Link a deposit" form: which slot, and a new deposit or a saved one.
 struct ReceiptDraft: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     enum Source: Equatable, Sendable { case new, existing }
@@ -26,11 +38,11 @@ struct ReceiptDraft: Equatable, Sendable, CustomStringConvertible, CustomDebugSt
     var debugDescription: String { description }
 
     /// Defaults: the schedule's name, its exact fixed amount (never a needs-review amount), the
-    /// device's today and the first (current) slot.
+    /// device's today and the slot that today belongs to.
     static func initial(for profile: PaycheckProfile, today: CalendarDate) -> ReceiptDraft {
         var amount = ""
         if case .fixed(.exact(let money)) = profile.amount { amount = money.text }
-        return ReceiptDraft(slotAnchor: profile.slots.first?.anchor, descriptionText: profile.name,
+        return ReceiptDraft(slotAnchor: ReceiptSlotPicker.pick(profile.slots, for: today)?.anchor, descriptionText: profile.name,
                             amountText: amount, date: today)
     }
 }

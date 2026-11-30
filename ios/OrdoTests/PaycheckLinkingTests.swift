@@ -77,6 +77,24 @@ import Testing
     }
 }
 
+@Suite struct ReceiptSlotPickerTests {
+    private let current = PaycheckFixtures.slot(.current)
+    private let previous = PaycheckFixtures.slot(.previous, anchor: "2026-10-02", from: "2026-10-01", to: "2026-10-04")
+
+    @Test func theSlotWhoseRangeContainsTheDateWins() {
+        #expect(ReceiptSlotPicker.pick([current, previous], for: PaycheckFixtures.date("2026-10-03")) == previous)
+        #expect(ReceiptSlotPicker.pick([current, previous], for: PaycheckFixtures.date("2026-10-17")) == current)
+    }
+
+    @Test func outOfWindowDatesUseTheNearestAnchorAndTiesPickTheEarlier() {
+        #expect(ReceiptSlotPicker.pick([current, previous], for: PaycheckFixtures.date("2026-10-08")) == previous)
+        #expect(ReceiptSlotPicker.pick([current, previous], for: PaycheckFixtures.date("2026-10-12")) == current)
+        #expect(ReceiptSlotPicker.pick([current, previous], for: PaycheckFixtures.date("2026-10-09")) == previous) // 7 and 7
+        #expect(ReceiptSlotPicker.pick([current], for: PaycheckFixtures.date("2027-01-01")) == current)
+        #expect(ReceiptSlotPicker.pick([], for: PaycheckFixtures.date("2026-10-09")) == nil)
+    }
+}
+
 @Suite struct ReceiptDraftTests {
     private func parse(_ draft: ReceiptDraft, language: AppLanguage = .en, locale: Locale = TimelineFixtures.english) -> Result<(description: String, amount: Money), ReceiptValidation.Failure> {
         ReceiptValidation.validateNew(draft, language: language, deviceLocale: locale)

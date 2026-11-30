@@ -293,7 +293,7 @@ final class PaychecksViewModel {
         notice = nil
         receipt = ReceiptSession(profileId: profile.id,
                                  draft: ReceiptDraft.initial(for: profile, today: DateFormatting.localCalendarDate(now: now(), timeZone: timeZone)),
-                                 rememberedSlot: profile.slots.first)
+                                 rememberedSlot: ReceiptSlotPicker.pick(profile.slots, for: DateFormatting.localCalendarDate(now: now(), timeZone: timeZone)))
         depositsState = .idle
         isSheetPresented = true
     }
@@ -306,6 +306,22 @@ final class PaychecksViewModel {
         if session.draft.amountText != before.amountText { session.fieldErrors.remove(.amount) }
         if session.draft.date != before.date { session.fieldErrors.remove(.date) }
         session.errorCode = nil
+        // A changed deposit date re-picks the slot; a manual slot choice sticks until then.
+        if session.draft.slotAnchor == before.slotAnchor, let slots = receiptProfile?.slots {
+            var pickDate: CalendarDate?
+            switch session.draft.source {
+            case .new:
+                if session.draft.date != before.date || before.source != .new { pickDate = session.draft.date }
+            case .existing:
+                if session.draft.existingInflowId != before.existingInflowId,
+                   let id = session.draft.existingInflowId, case .loaded(let deposits) = depositsState {
+                    pickDate = deposits.first(where: { $0.id == id })?.date
+                }
+            }
+            if let pickDate, let slot = ReceiptSlotPicker.pick(slots, for: pickDate) {
+                session.draft.slotAnchor = slot.anchor
+            }
+        }
         if let slot = receiptProfile?.slots.first(where: { $0.anchor == session.draft.slotAnchor }) {
             session.rememberedSlot = slot
         }

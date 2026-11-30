@@ -47,6 +47,11 @@ struct CalendarDate: Hashable, Comparable, Sendable {
     }
 
     /// Returns nil when the result leaves years 1...9999.
+    /// Whole days from `other` to this date (negative when this date is earlier).
+    func days(since other: CalendarDate) -> Int {
+        Self.days(fromCivil: (year, month, day)) - Self.days(fromCivil: (other.year, other.month, other.day))
+    }
+
     func adding(days: Int) -> CalendarDate? {
         let (year, month, day) = Self.civil(fromDays: Self.days(fromCivil: (self.year, self.month, self.day)) + days)
         return CalendarDate(year: year, month: month, day: day)
