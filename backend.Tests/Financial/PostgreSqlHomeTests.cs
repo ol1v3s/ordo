@@ -205,6 +205,32 @@ public sealed class PostgreSqlHomeTests
         Assert.Equal(before, await StateAsync(app));
     }
 
+    [PostgreSqlFact]
+    public async Task Commitment_due_is_owner_scoped_read_only_and_hidden_by_a_later_payment()
+    {
+        await using var app = new FrozenPostgreSqlHomeApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("postgres-home-due-owner@example.com");
+        using var other = await app.CreateAuthenticatedUserAsync("postgres-home-due-other@example.com");
+        var due = await SeedDueCommitmentAsync(app, owner.Id, "PostgreSQL rent", "rent", 29);
+        await SeedDueCommitmentAsync(app, owner.Id, "PostgreSQL prepaid", "prepaid", 28);
+        await app.SeedExpenseAsync(owner.Id, "prepaid", 10m, new DateOnly(2026, 10, 30), "bills");
+        await SeedDueCommitmentAsync(app, other.Id, "PostgreSQL foreign due", "foreign", 29);
+        var before = await StateAsync(app);
+
+        using var response = await owner.Client.GetAsync("/api/home?activityThroughDate=2026-10-29");
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+        var section = body.GetProperty("commitmentDueAttention");
+        Assert.Equal("available", section.GetProperty("availability").GetProperty("state").GetString());
+        var item = Assert.Single(section.GetProperty("items").EnumerateArray());
+        Assert.Equal(due, item.GetProperty("commitmentId").GetGuid());
+        Assert.Equal("2026-10-29", item.GetProperty("prefillDate").GetString());
+        Assert.Equal("10.00", item.GetProperty("expectedAmount").GetString());
+        Assert.DoesNotContain("PostgreSQL foreign", body.GetRawText(), StringComparison.Ordinal);
+        Assert.Equal(before, await StateAsync(app));
+    }
+
     private static async Task<(int Expenses, int Inflows, int Profiles, int Occurrences, int Budgets)> StateAsync(
         FinancialApiTestApplicationBase app)
     {
@@ -245,6 +271,39 @@ public sealed class PostgreSqlHomeTests
             }).ToList()
         });
         await context.SaveChangesAsync();
+    }
+
+    private static async Task<Guid> SeedDueCommitmentAsync(
+        PostgreSqlFinancialApiTestApplication app,
+        string ownerId,
+        string name,
+        string description,
+        int day)
+    {
+        var evidence = new[]
+        {
+            await app.SeedExpenseAsync(ownerId, description, 10m, new DateOnly(2026, 8, day), "bills"),
+            await app.SeedExpenseAsync(ownerId, description, 10m, new DateOnly(2026, 9, day), "bills")
+        };
+        using var scope = app.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+        var at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var commitment = new Commitment
+        {
+            Id = Guid.NewGuid(), OwnerId = ownerId, Name = name, Category = "bills",
+            Lifecycle = CommitmentLifecycle.Active, Cadence = CommitmentCadence.Monthly,
+            TimingKind = CommitmentTimingKind.DayOfMonth, ExpectedDay = day,
+            WindowBeforeDays = 0, WindowAfterDays = 0,
+            AmountMode = CommitmentAmountMode.Fixed, ExpectedAmount = 10m,
+            CreatedAt = at, UpdatedAt = at,
+            Occurrences = evidence.Select(expense => new CommitmentOccurrence
+            {
+                ExpenseId = expense.Id, Kind = CommitmentOccurrenceKind.ConfirmationEvidence, LinkedAt = at
+            }).ToList()
+        };
+        context.Commitments.Add(commitment);
+        await context.SaveChangesAsync();
+        return commitment.Id;
     }
 
     private sealed class FrozenPostgreSqlHomeApplication : PostgreSqlFinancialApiTestApplication

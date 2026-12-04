@@ -109,6 +109,33 @@ public sealed record HomePaycheckAttentionSectionResponse(
         null);
 }
 
+public sealed record HomeCommitmentDueItemResponse(
+    string Kind,
+    Guid CommitmentId,
+    string CommitmentName,
+    string Cadence,
+    DateOnly SlotAnchor,
+    DateOnly WindowStart,
+    DateOnly WindowEnd,
+    bool IsLate,
+    DateOnly PrefillDate,
+    string PrefillDescription,
+    string PrefillCategory,
+    string? ExpectedAmount,
+    string? ExpectedMinimumAmount,
+    string? ExpectedMaximumAmount);
+
+public sealed record HomeCommitmentDueAttentionSectionResponse(
+    HomeSectionAvailabilityResponse Availability,
+    DateOnly EvaluatedOn,
+    IReadOnlyList<HomeCommitmentDueItemResponse>? Items)
+{
+    public static HomeCommitmentDueAttentionSectionResponse Unavailable(DateOnly evaluatedOn) => new(
+        new HomeSectionAvailabilityResponse("unavailable", "source_unavailable"),
+        evaluatedOn,
+        null);
+}
+
 public sealed record HomeResponse(
     DateTimeOffset GeneratedAt,
     string CurrencyCode,
@@ -116,4 +143,5 @@ public sealed record HomeResponse(
     HomeAttentionSectionResponse Attention,
     HomeRecentActivitySectionResponse RecentActivity,
     HomeUpcomingSectionResponse Upcoming,
-    HomePaycheckAttentionSectionResponse PaycheckAttention);
+    HomePaycheckAttentionSectionResponse PaycheckAttention,
+    HomeCommitmentDueAttentionSectionResponse CommitmentDueAttention);

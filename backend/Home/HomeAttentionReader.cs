@@ -17,7 +17,9 @@ public sealed class HomeAttentionReader(
     private const long MaximumCents = 999_999_999_999_999_999L;
     private const decimal MaximumAmount = 9_999_999_999_999_999.99m;
 
-    public async Task<HomeAttentionSectionResponse> ReadAsync(
+    private const int CommitmentDueCap = 2;
+
+    public async Task<HomeAttentionReadResult> ReadAsync(
         string ownerId,
         DateOnly evaluatedOn,
         DateOnly activityThroughDate,
@@ -42,16 +44,23 @@ public sealed class HomeAttentionReader(
         if (budgetFamily.IsAvailable) kindsEvaluated.Add("budget_attention");
 
         var sectionAvailable = commitmentFamily.IsAvailable || budgetFamily.IsAvailable;
-        return new HomeAttentionSectionResponse(
-            sectionAvailable ? Available() : Unavailable(),
-            kindsEvaluated,
-            commitmentFamily.Items,
-            budgetFamily.Items,
-            familyAvailability,
-            evaluatedOn);
+        return new HomeAttentionReadResult(
+            new HomeAttentionSectionResponse(
+                sectionAvailable ? Available() : Unavailable(),
+                kindsEvaluated,
+                commitmentFamily.Items?.Changes,
+                budgetFamily.Items,
+                familyAvailability,
+                evaluatedOn),
+            commitmentFamily.IsAvailable
+                ? new HomeCommitmentDueAttentionSectionResponse(
+                    Available(), evaluatedOn, commitmentFamily.Items!.Due)
+                : HomeCommitmentDueAttentionSectionResponse.Unavailable(evaluatedOn));
     }
 
-    private async Task<FamilyResult<IReadOnlyList<HomeAttentionItemResponse>>> ReadCommitmentFamilySafelyAsync(
+    // One load and one read-only transaction feed both commitment change review
+    // and commitment due rows; if it fails, both are unavailable.
+    private async Task<FamilyResult<CommitmentFamilyItems>> ReadCommitmentFamilySafelyAsync(
         string ownerId,
         DateOnly evaluatedOn,
         CancellationToken cancellationToken)
@@ -59,8 +68,8 @@ public sealed class HomeAttentionReader(
         try
         {
             await using var transaction = await BeginReadOnlyTransactionAsync(cancellationToken);
-            var response = await changes.EvaluateChangesAsync(ownerId, evaluatedOn, cancellationToken);
-            var items = response.Changes
+            var evaluation = await changes.EvaluateHomeCommitmentsAsync(ownerId, evaluatedOn, cancellationToken);
+            var items = evaluation.Changes.Changes
                 .Select(change => new HomeAttentionItemResponse(
                     "commitment_change_review",
                     change.Commitment.Id,
@@ -69,16 +78,73 @@ public sealed class HomeAttentionReader(
                 .Where(item => item.Reviews.Count > 0)
                 .ToArray();
 
+            var due = evaluation.DueSlots
+                .Where(slot => slot.Commitment.OwnerId == ownerId)
+                .OrderBy(slot => slot.IsLate ? 0 : 1)
+                .ThenBy(slot => slot.WindowEnd)
+                .ThenBy(slot => slot.SlotAnchor)
+                .ThenBy(slot => slot.Commitment.Id)
+                .Take(CommitmentDueCap)
+                .Select(ToDueItem)
+                .ToArray();
+
             if (transaction is not null)
                 await transaction.CommitAsync(cancellationToken);
 
-            return FamilyResult<IReadOnlyList<HomeAttentionItemResponse>>.Available(items);
+            return FamilyResult<CommitmentFamilyItems>.Available(new CommitmentFamilyItems(items, due));
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
-            return FamilyResult<IReadOnlyList<HomeAttentionItemResponse>>.Unavailable;
+            return FamilyResult<CommitmentFamilyItems>.Unavailable;
         }
     }
+
+    private static HomeCommitmentDueItemResponse ToDueItem(CommitmentDueSlot slot)
+    {
+        var commitment = slot.Commitment;
+        string? fixedAmount = null, minimum = null, maximum = null;
+        if (commitment.AmountMode == CommitmentAmountMode.Fixed)
+        {
+            fixedAmount = FormatCommitmentAmount(commitment.ExpectedAmount);
+        }
+        else if (commitment.AmountMode == CommitmentAmountMode.Range)
+        {
+            minimum = FormatCommitmentAmount(commitment.ExpectedMinimumAmount);
+            maximum = FormatCommitmentAmount(commitment.ExpectedMaximumAmount);
+            if (ToCents(commitment.ExpectedMinimumAmount!.Value) > ToCents(commitment.ExpectedMaximumAmount!.Value))
+                throw InvalidCommitmentData("A commitment amount range is inverted.");
+        }
+        else
+        {
+            throw InvalidCommitmentData("A commitment amount mode is unsupported.");
+        }
+
+        return new HomeCommitmentDueItemResponse(
+            "commitment_due",
+            commitment.Id,
+            commitment.Name,
+            commitment.Cadence.ToString().ToLowerInvariant(),
+            slot.SlotAnchor,
+            slot.WindowStart,
+            slot.WindowEnd,
+            slot.IsLate,
+            slot.PrefillDate,
+            slot.PrefillDescription,
+            slot.PrefillCategory,
+            fixedAmount,
+            minimum,
+            maximum);
+    }
+
+    private static string FormatCommitmentAmount(decimal? amount)
+    {
+        if (amount is not { } value || value <= 0)
+            throw InvalidCommitmentData("A commitment amount is unavailable.");
+        return FormatCents(ToCents(value));
+    }
+
+    private static HomeSectionUnavailableException InvalidCommitmentData(string message) =>
+        new(message, new InvalidOperationException("Commitment due data is not authoritative."));
 
     private async Task<FamilyResult<IReadOnlyList<HomeBudgetAttentionItemResponse>>> ReadBudgetFamilySafelyAsync(
         string ownerId,
@@ -279,6 +345,10 @@ public sealed class HomeAttentionReader(
         if (actionableState && fingerprint is not null && decisionState == "pending")
             reviews.Add(new HomeCommitmentReviewResponse(dimension, state));
     }
+
+    private sealed record CommitmentFamilyItems(
+        IReadOnlyList<HomeAttentionItemResponse> Changes,
+        IReadOnlyList<HomeCommitmentDueItemResponse> Due);
 
     private sealed record RankedBudgetItem(
         HomeBudgetAttentionItemResponse Response,
