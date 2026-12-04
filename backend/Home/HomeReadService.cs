@@ -36,9 +36,13 @@ public interface IHomePaycheckReader
         CancellationToken cancellationToken);
 }
 
+public sealed record HomeAttentionReadResult(
+    HomeAttentionSectionResponse Attention,
+    HomeCommitmentDueAttentionSectionResponse CommitmentDueAttention);
+
 public interface IHomeAttentionReader
 {
-    Task<HomeAttentionSectionResponse> ReadAsync(
+    Task<HomeAttentionReadResult> ReadAsync(
         string ownerId,
         DateOnly evaluatedOn,
         DateOnly activityThroughDate,
@@ -60,14 +64,15 @@ public sealed class HomeReadService(
         var generatedAt = clock.GetUtcNow();
         var upcomingEvaluatedOn = DateOnly.FromDateTime(generatedAt.UtcDateTime);
 
-        var needsAttention = await ReadAttentionAsync(
+        var (needsAttention, commitmentDue) = await ReadAttentionAsync(
             ownerId, upcomingEvaluatedOn, activityThroughDate, cancellationToken);
         var recentActivity = await ReadActivityAsync(ownerId, activityThroughDate, cancellationToken);
         var (comingUp, paycheckAttention) = await ReadPaychecksAsync(ownerId, upcomingEvaluatedOn, cancellationToken);
 
         if (needsAttention.Availability.State == "unavailable"
             && recentActivity.Items is null && comingUp.Items is null
-            && paycheckAttention.Items is null)
+            && paycheckAttention.Items is null
+            && commitmentDue.Items is null)
             return new HomeReadResult(null);
 
         return new HomeReadResult(new HomeResponse(
@@ -77,10 +82,11 @@ public sealed class HomeReadService(
             needsAttention,
             recentActivity,
             comingUp,
-            paycheckAttention));
+            paycheckAttention,
+            commitmentDue));
     }
 
-    private async Task<HomeAttentionSectionResponse> ReadAttentionAsync(
+    private async Task<(HomeAttentionSectionResponse, HomeCommitmentDueAttentionSectionResponse)> ReadAttentionAsync(
         string ownerId,
         DateOnly evaluatedOn,
         DateOnly activityThroughDate,
@@ -88,7 +94,8 @@ public sealed class HomeReadService(
     {
         try
         {
-            return await attention.ReadAsync(ownerId, evaluatedOn, activityThroughDate, cancellationToken);
+            var result = await attention.ReadAsync(ownerId, evaluatedOn, activityThroughDate, cancellationToken);
+            return (result.Attention, result.CommitmentDueAttention);
         }
         catch (Exception exception) when (IsRecoverable(exception))
         {
@@ -96,7 +103,9 @@ public sealed class HomeReadService(
                 "Home section {Section} is unavailable after {FailureType}.",
                 "attention",
                 exception.GetType().Name);
-            return HomeAttentionSectionResponse.Unavailable(evaluatedOn);
+            return (
+                HomeAttentionSectionResponse.Unavailable(evaluatedOn),
+                HomeCommitmentDueAttentionSectionResponse.Unavailable(evaluatedOn));
         }
     }
 

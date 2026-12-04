@@ -39,6 +39,13 @@ enum CaptureField: Int, CaseIterable, Comparable, Sendable {
 }
 
 /// What the user is typing. It becomes a frozen `PendingSave` at the first valid Save.
+/// The values a due recurring expense opened the form with (see `beginCommitmentPayment`).
+struct CapturePrefill: Equatable, Sendable {
+    let draft: CaptureDraft
+    let commitmentName: String
+    let amount: UpcomingItem.Amount
+}
+
 struct CaptureDraft: Equatable, Sendable {
     var description = ""
     var amountText = ""

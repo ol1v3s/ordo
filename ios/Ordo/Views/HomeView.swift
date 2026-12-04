@@ -76,7 +76,13 @@ struct HomeView: View {
                                  paycheckAttention: snapshot.paycheckAttention, openPaychecks: openPaychecks,
                                  linkEnabled: !writeBlocked && !isLinking && !capture.hasPending && !capture.isSheetPresented
                                      && (paychecks?.writePhase ?? .idle) == .idle,
-                                 linkPaycheck: linkPaycheck)
+                                 linkPaycheck: linkPaycheck,
+                                 commitmentDue: snapshot.commitmentDue,
+                                 confirmCommitment: { item in
+                                     // Same gate as Link: one form and one write at a time.
+                                     guard !writeBlocked, !isLinking, (paychecks?.writePhase ?? .idle) == .idle else { return }
+                                     capture.beginCommitmentPayment(item)
+                                 })
                 RecentActivitySection(state: snapshot.recentActivity, presenter: presenter)
                 UpcomingSection(state: snapshot.upcoming, presenter: presenter)
             }

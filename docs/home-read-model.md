@@ -158,11 +158,40 @@ reads no extra data until used and the endpoint is unchanged.
   inflow, the anchor is after the latest linked anchor and not before the
   profile's creation date. At most one per profile (the most recent).
 - Order: unrecorded first (oldest first), then expected by date, then profile
-  ID. Cap 3. Web and iOS show these rows first, then commitment and budget rows.
+  ID. Cap 3. Web and iOS show these rows first, then due recurring expenses,
+  then commitment and budget rows.
 - Coming Up drops occurrences shown as `paycheck_expected`, only when this
   section is available. Its cap of two applies after that.
 - The Home card is hidden when every family is available and empty.
 - Read-only: it never creates money, a missed-pay status or stored state.
+
+### Commitment due attention
+
+A top-level `commitmentDueAttention` section (`availability`, `evaluatedOn`,
+`items`). Older clients ignore it. Items are `commitment_due` with
+`commitmentId`, `commitmentName`, `cadence`, `slotAnchor`, `windowStart`,
+`windowEnd`, `isLate`, `prefillDate`, `prefillDescription`, `prefillCategory`,
+and either `expectedAmount` or `expectedMinimumAmount`/`expectedMaximumAmount`
+(fixed two-decimal strings). Clients skip unknown kinds; a malformed section
+makes only this family unavailable.
+
+- Built from the same load and read-only transaction as commitment change
+  review. If that read fails, both are unavailable.
+- Due rule, visible span and paid semantics: see
+  [`commitment-intelligence.md`](commitment-intelligence.md#commitment-due-slots).
+- `prefillDate` is the UTC `evaluatedOn`; clients use it, never device today.
+- Order: late first, then `windowEnd`, then anchor, then commitment ID. Cap 2.
+- Prefill description and category come from the latest confirmation Expense.
+  Commitment change items still omit category and evidence.
+- Confirm opens the existing add-expense form prefilled; Save calls the
+  existing `POST /api/expenses`. Range amounts start blank. Editing the
+  description, category or date shows a note that the row may stay.
+- Web: no refresh while the form is open; Confirm stays off for that
+  commitment until Home re-reads, and after an unknown outcome writes stay
+  blocked until an authoritative re-read. iOS uses its existing capture sheet
+  and `Idempotency-Key`.
+- Rows: paycheck (max 3), due (max 2), change review and budget (max 2). Max 7.
+- Read-only: it creates no money, no missed state and no stored state.
 
 ### Coming Up
 
@@ -178,7 +207,8 @@ date never creates an AccountInflow or a missed-paycheck classification.
 
 Fixed and range amounts use mutually exclusive fixed-two-decimal string fields.
 Commitments are excluded because Ordo has no separately approved commitment
-next-payment projection contract.
+next-payment projection contract. Due commitments appear only in Needs
+Attention.
 
 ## Failure and consistency
 
@@ -192,7 +222,8 @@ Known recoverable provider, timeout, or projection-availability failures make
 only that family or section unavailable. Cancellation and programming or
 contract defects propagate. HTTP `200` is returned when either attention
 family or another Home section succeeds; only when both attention families,
-paycheck attention, Recent Activity, and Coming Up are unavailable does the endpoint return
+paycheck attention, commitment due attention, Recent Activity, and Coming Up
+are unavailable does the endpoint return
 privacy-safe `503` ProblemDetails with code `home_unavailable`. Authentication
 failures are never converted to partial responses.
 

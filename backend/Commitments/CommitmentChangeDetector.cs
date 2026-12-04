@@ -68,9 +68,25 @@ public sealed record CommitmentChangeDetection(
     CommitmentTimingChangeAssessment Timing,
     CommitmentMissingAssessment Missing);
 
+public sealed record CommitmentDueSlot(
+    Commitment Commitment,
+    DateOnly SlotAnchor,
+    DateOnly WindowStart,
+    DateOnly WindowEnd,
+    bool IsLate,
+    DateOnly PrefillDate,
+    string PrefillDescription,
+    string PrefillCategory);
+
 public interface ICommitmentChangeDetector
 {
     IReadOnlyList<CommitmentChangeDetection> Detect(
+        string ownerId,
+        IEnumerable<Commitment> commitments,
+        IEnumerable<Expense> expenses,
+        DateOnly today);
+
+    IReadOnlyList<CommitmentDueSlot> DetectDueSlots(
         string ownerId,
         IEnumerable<Commitment> commitments,
         IEnumerable<Expense> expenses,
@@ -83,6 +99,118 @@ public sealed class CommitmentChangeDetector : ICommitmentChangeDetector
     private static readonly byte[] FingerprintDomain = "ordo.commitment-change.v1\0"u8.ToArray();
 
     public IReadOnlyList<CommitmentChangeDetection> Detect(
+        string ownerId,
+        IEnumerable<Commitment> commitments,
+        IEnumerable<Expense> expenses,
+        DateOnly today)
+    {
+        return PrepareActive(ownerId, commitments, expenses, today).Select(prepared =>
+        {
+            if (prepared.UnavailableReason is { } reason)
+                return Unavailable(prepared.Commitment, reason);
+            return DetectOne(prepared, today);
+        }).ToArray();
+    }
+
+    // A due slot is the one open slot an Expense dated today would be credited
+    // to by the same assignment rules Detect uses. Fails closed on any doubt.
+    public IReadOnlyList<CommitmentDueSlot> DetectDueSlots(
+        string ownerId,
+        IEnumerable<Commitment> commitments,
+        IEnumerable<Expense> expenses,
+        DateOnly today)
+    {
+        var all = expenses.ToArray();
+        var later = all.Where(value => value.UserId == ownerId && value.Date > today).ToArray();
+        var due = new List<CommitmentDueSlot>();
+        foreach (var prepared in PrepareActive(ownerId, commitments, all, today))
+        {
+            if (prepared.UnavailableReason is not null) continue;
+            var slot = FindDueSlot(prepared, later, today);
+            if (slot is not null) due.Add(slot);
+        }
+        return due;
+    }
+
+    private static CommitmentDueSlot? FindDueSlot(
+        PreparedCommitment prepared,
+        IReadOnlyList<Expense> later,
+        DateOnly today)
+    {
+        var commitment = prepared.Commitment;
+        var identity = prepared.Identity!;
+        var latestConfirmationDate = prepared.Confirmation[^1].Date;
+        if (today <= latestConfirmationDate) return null;
+
+        var candidates = prepared.Slots
+            .Where(slot => today >= PlausibilityStart(commitment, slot.Anchor)
+                && today <= PlausibilityEnd(commitment, slot.Anchor))
+            .Select(slot => (Slot: slot, Distance: Math.Abs(today.DayNumber - slot.Anchor.DayNumber)))
+            .OrderBy(value => value.Distance)
+            .ToArray();
+        if (candidates.Length == 0) return null;
+        if (candidates.Length > 1 && candidates[0].Distance == candidates[1].Distance) return null;
+
+        var due = candidates[0].Slot;
+        var windowStart = due.Anchor.AddDays(-commitment.WindowBeforeDays);
+        var windowEnd = AcceptedWindowEnd(commitment, due.Anchor);
+        if (today < windowStart) return null;
+        if (due.IsAmbiguous || due.Expenses.Count > 0) return null;
+        if (CoveredByEarlyPayment(commitment, due.Anchor, latestConfirmationDate)) return null;
+        var plausibilityStart = PlausibilityStart(commitment, due.Anchor);
+        var plausibilityEnd = PlausibilityEnd(commitment, due.Anchor);
+        if (later.Any(value => value.Date >= plausibilityStart
+                && value.Date <= plausibilityEnd
+                && !prepared.ConfirmationExpenseIds.Contains(value.Id)
+                && MatchesIdentity(value, identity)))
+            return null;
+
+        var prefill = prepared.Confirmation[^1];
+        if (!MatchesIdentity(prefill, identity)) return null;
+        return new CommitmentDueSlot(
+            commitment,
+            due.Anchor,
+            windowStart,
+            windowEnd,
+            today > windowEnd,
+            today,
+            prefill.Description,
+            prefill.Category);
+    }
+
+    // Detect starts slots after the latest confirmation, so a payment made early
+    // across a period boundary leaves the slot it paid looking open. Treat that
+    // slot as covered when the confirmation is nearest to it, or tied.
+    private static bool CoveredByEarlyPayment(
+        Commitment commitment,
+        DateOnly anchor,
+        DateOnly latestConfirmationDate)
+    {
+        if (latestConfirmationDate < PlausibilityStart(commitment, anchor)
+            || latestConfirmationDate > PlausibilityEnd(commitment, anchor))
+            return false;
+        var previous = PreviousAnchor(commitment, anchor);
+        return Math.Abs(latestConfirmationDate.DayNumber - anchor.DayNumber)
+            <= Math.Abs(latestConfirmationDate.DayNumber - previous.DayNumber);
+    }
+
+    private static DateOnly PreviousAnchor(Commitment commitment, DateOnly anchor) =>
+        commitment.Cadence switch
+        {
+            CommitmentCadence.Weekly => anchor.AddDays(-7),
+            CommitmentCadence.Monthly => MonthlyAnchor(
+                anchor.Month == 1 ? anchor.Year - 1 : anchor.Year,
+                anchor.Month == 1 ? 12 : anchor.Month - 1,
+                commitment),
+            CommitmentCadence.Yearly => YearlyAnchor(anchor.Year - 1, commitment),
+            _ => throw new InvalidOperationException("Unsupported commitment cadence.")
+        };
+
+    private static bool MatchesIdentity(Expense expense, ObservationIdentity identity) =>
+        ExpenseInputRules.NormalizeDescriptionForComparison(expense.Description) == identity.Description
+        && ExpenseInputRules.NormalizeCategory(expense.Category) == identity.Category;
+
+    private static IReadOnlyList<PreparedCommitment> PrepareActive(
         string ownerId,
         IEnumerable<Commitment> commitments,
         IEnumerable<Expense> expenses,
@@ -115,10 +243,11 @@ public sealed class CommitmentChangeDetector : ICommitmentChangeDetector
         {
             var identityResult = identities[commitment.Id];
             if (identityResult.Identity is null)
-                return Unavailable(commitment, identityResult.Reason!.Value);
+                return PreparedCommitment.Unavailable(commitment, identityResult.Reason!.Value, confirmationExpenseIds);
             if (shared.Contains(commitment.Id))
-                return Unavailable(commitment, CommitmentMatchingUnavailableReason.SharedActiveIdentity);
-            return DetectOne(
+                return PreparedCommitment.Unavailable(
+                    commitment, CommitmentMatchingUnavailableReason.SharedActiveIdentity, confirmationExpenseIds);
+            return Prepare(
                 commitment,
                 identityResult.Identity,
                 ownedExpenses,
@@ -147,7 +276,7 @@ public sealed class CommitmentChangeDetector : ICommitmentChangeDetector
             : new IdentityResult(null, CommitmentMatchingUnavailableReason.InconsistentConfirmationIdentity);
     }
 
-    private static CommitmentChangeDetection DetectOne(
+    private static PreparedCommitment Prepare(
         Commitment commitment,
         ObservationIdentity identity,
         IReadOnlyList<Expense> ownedExpenses,
@@ -165,12 +294,20 @@ public sealed class CommitmentChangeDetector : ICommitmentChangeDetector
         var eligible = ownedExpenses
             .Where(value => value.Date > latestConfirmationDate)
             .Where(value => !confirmationExpenseIds.Contains(value.Id))
-            .Where(value => ExpenseInputRules.NormalizeDescriptionForComparison(value.Description) == identity.Description
-                && ExpenseInputRules.NormalizeCategory(value.Category) == identity.Category)
+            .Where(value => MatchesIdentity(value, identity))
             .OrderBy(value => value.Date).ThenBy(value => value.Id)
             .ToArray();
 
         AssignExpenses(commitment, slots, eligible);
+        return new PreparedCommitment(commitment, identity, null, confirmation, slots, confirmationExpenseIds);
+    }
+
+    private static CommitmentChangeDetection DetectOne(PreparedCommitment prepared, DateOnly today)
+    {
+        var commitment = prepared.Commitment;
+        var identity = prepared.Identity!;
+        var confirmation = prepared.Confirmation;
+        var slots = prepared.Slots;
         var observations = slots
             .Where(value => !value.IsAmbiguous && value.Expenses.Count == 1)
             .Select(value => ToObservation(commitment, value, value.Expenses[0]))
@@ -608,6 +745,20 @@ public sealed class CommitmentChangeDetector : ICommitmentChangeDetector
         new(CommitmentChangeState.MatchingUnavailable, null, []));
 
     private sealed record ObservationIdentity(string Description, string Category);
+    private sealed record PreparedCommitment(
+        Commitment Commitment,
+        ObservationIdentity? Identity,
+        CommitmentMatchingUnavailableReason? UnavailableReason,
+        IReadOnlyList<Expense> Confirmation,
+        IReadOnlyList<OccurrenceSlot> Slots,
+        IReadOnlySet<int> ConfirmationExpenseIds)
+    {
+        public static PreparedCommitment Unavailable(
+            Commitment commitment,
+            CommitmentMatchingUnavailableReason reason,
+            IReadOnlySet<int> confirmationExpenseIds) =>
+            new(commitment, null, reason, [], [], confirmationExpenseIds);
+    }
     private sealed record IdentityResult(
         ObservationIdentity? Identity,
         CommitmentMatchingUnavailableReason? Reason);

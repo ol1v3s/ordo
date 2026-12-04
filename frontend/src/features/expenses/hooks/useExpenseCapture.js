@@ -21,9 +21,10 @@ export function useExpenseCapture({
   readUnavailable,
   isExternallyBlocked = () => false,
   onUnknown = () => {},
+  initialDraft = null,
 }) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [draft, setDraft] = useState(() => (initialDraft ? { ...EMPTY_DRAFT, ...initialDraft } : EMPTY_DRAFT));
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [recoveryRequired, setRecoveryRequired] = useState(false);

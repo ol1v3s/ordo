@@ -51,7 +51,9 @@ struct CaptureSheet: View {
     private var title: String {
         switch model.phase {
         case .uncertain, .unreadable: l10n.string(.capturePendingTitle)
-        case .idle, .editing, .saving: l10n.string(CapturePresenter.titleKey(model.pending?.kind ?? model.kind))
+        case .idle, .editing, .saving:
+            if let prefill = model.prefill { l10n.string(.homeAttentionRecordFor, prefill.commitmentName) }
+            else { l10n.string(CapturePresenter.titleKey(model.pending?.kind ?? model.kind)) }
         }
     }
 
@@ -70,6 +72,22 @@ struct CaptureSheet: View {
 
     private var form: some View {
         Form {
+            if let prefill = model.prefill {
+                Section {
+                    if case .range(let minimum, let maximum) = prefill.amount {
+                        let money = MoneyFormatter(language: l10n.language, currencyCode: "USD")
+                        InlineStatusView(systemImage: "info.circle", message: l10n.string(
+                            .homeAttentionCommitmentRange, money.string(minimum), money.string(maximum)), tone: .info)
+                    }
+                    if model.prefillEdited {
+                        InlineStatusView(systemImage: "exclamationmark.triangle",
+                                         message: l10n.string(.homeAttentionCommitmentEdited), tone: .warning)
+                    }
+                    Text(verbatim: l10n.string(.homeAttentionCommitmentImportHint))
+                        .font(Theme.Typography.meta.font)
+                        .foregroundStyle(ThemeColor.textMuted.color)
+                }
+            }
             Section {
                 LabeledField(label: l10n.string(.captureFieldsDescription)) {
                     TextField("", text: binding(\.description))

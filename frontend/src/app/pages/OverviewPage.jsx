@@ -8,6 +8,7 @@ import { inflowsApi } from "../../features/inflows/api/inflowsApi";
 import { useExpenseCapture } from "../../features/expenses/hooks/useExpenseCapture";
 import { useInflowCapture } from "../../features/inflows/hooks/useInflowCapture";
 import HomePaycheckLink from "../../features/home/components/HomePaycheckLink";
+import HomeCommitmentConfirm from "../../features/home/components/HomeCommitmentConfirm";
 import ExpenseForm from "../../features/expenses/components/ExpenseForm";
 import InflowForm from "../../features/inflows/components/InflowForm";
 import StatusMessage from "../../shared/ui/StatusMessage";
@@ -24,6 +25,7 @@ import {
   formatHomeProjectionAmount,
   isHomeAttentionSection,
   isHomeUpcomingSection,
+  readHomeCommitmentDue,
   readHomePaycheckAttention,
 } from "../../features/home/utils/homePresentation";
 import "../../styles/home-capture.css";
@@ -37,6 +39,9 @@ export default function OverviewPage() {
   const [feedback, setFeedback] = useState(null);
   const [linkTarget, setLinkTarget] = useState(null);
   const [linkStatus, setLinkStatus] = useState(null);
+  const [confirmTarget, setConfirmTarget] = useState(null);
+  // Confirm stays off for a recorded commitment until Home has re-read (a new data object).
+  const [confirmHeld, setConfirmHeld] = useState(null);
   const linkStatusRef = useRef(null);
   const attentionHeading = useRef(null);
   const expenseButton = useRef(null);
@@ -56,7 +61,7 @@ export default function OverviewPage() {
     },
     refresh: data.refresh,
     readUnavailable: false,
-    isExternallyBlocked: () => active === "cashIn" || Boolean(linkTarget) || Boolean(recovery.source),
+    isExternallyBlocked: () => active === "cashIn" || Boolean(linkTarget) || Boolean(confirmTarget) || Boolean(recovery.source),
     onUnknown: () => recovery.mark("expense"),
   });
   const cashIn = useInflowCapture({
@@ -66,7 +71,7 @@ export default function OverviewPage() {
       return refreshAfterWrite();
     },
     refresh: data.refresh,
-    isExternallyBlocked: () => active === "expense" || Boolean(linkTarget) || Boolean(recovery.source),
+    isExternallyBlocked: () => active === "expense" || Boolean(linkTarget) || Boolean(confirmTarget) || Boolean(recovery.source),
     onUnknown: () => recovery.mark("account_inflow"),
   });
   const startExpense = () => { if (canStart) { setFeedback(null); setLinkStatus(null); setActive("expense"); expense.openCreate(expenseButton.current); } };
@@ -91,11 +96,11 @@ export default function OverviewPage() {
     const frame = window.requestAnimationFrame(() => recoveryLink.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [recovery.source]);
-  const canStart = !active && !linkTarget && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
+  const canStart = !active && !linkTarget && !confirmTarget && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
   const canLink = !active && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
   const linkKey = (item) => `${item.paycheckProfileId}-${item.anchorDate}`;
   function startLink(item) {
-    if (!canLink || linkTarget) return;
+    if (!canLink || linkTarget || confirmTarget) return;
     setFeedback(null);
     setLinkStatus(null);
     setLinkTarget({ profileId: item.paycheckProfileId, anchorDate: item.anchorDate, key: linkKey(item) });
@@ -111,6 +116,36 @@ export default function OverviewPage() {
     } else {
       window.requestAnimationFrame(() => {
         const button = Array.from(document.querySelectorAll("[data-link-key]")).find((node) => node.dataset.linkKey === target?.key);
+        (button ?? attentionHeading.current)?.focus();
+      });
+    }
+  }
+  const dueKey = (item) => `${item.commitmentId}-${item.slotAnchor}`;
+  const confirmBlocked = (item) => Boolean(confirmHeld && confirmHeld.data === data.data
+    && confirmHeld.commitmentIds.includes(item.commitmentId));
+  function startConfirm(item) {
+    if (!canLink || linkTarget || confirmTarget || confirmBlocked(item)) return;
+    setFeedback(null);
+    setLinkStatus(null);
+    setConfirmTarget({ commitmentId: item.commitmentId, key: dueKey(item) });
+  }
+  async function closeConfirm(outcome) {
+    const target = confirmTarget;
+    setConfirmTarget(null);
+    if (outcome) setConfirmHeld({ data: data.data, commitmentIds: [target.commitmentId] });
+    if (outcome === "unknown") {
+      setLinkStatus({ key: "attention.recordUnknown", tone: "danger" });
+      window.requestAnimationFrame(() => linkStatusRef.current?.focus());
+      return;
+    }
+    const result = await refreshAfterWrite();
+    if (result.stale) return;
+    if (outcome === "completed") {
+      setLinkStatus({ key: result.refreshFailed ? "attention.recordedRefreshFailed" : "attention.recorded" });
+      window.requestAnimationFrame(() => linkStatusRef.current?.focus());
+    } else {
+      window.requestAnimationFrame(() => {
+        const button = Array.from(document.querySelectorAll("[data-confirm-key]")).find((node) => node.dataset.confirmKey === target?.key);
         (button ?? attentionHeading.current)?.focus();
       });
     }
@@ -150,16 +185,23 @@ export default function OverviewPage() {
     : { status: "absent", items: [] };
   const paycheckUnavailable = paycheck.status === "unavailable" || paycheck.status === "malformed";
   const paycheckItems = paycheck.items.slice(0, 3);
-  const totalItems = paycheckItems.length + orderedAttentionItems.length;
+  const due = data.data
+    ? readHomeCommitmentDue(data.data.commitmentDueAttention, data.data.evaluations.upcomingEvaluatedOn)
+    : { status: "absent", items: [] };
+  const dueUnavailable = due.status === "unavailable" || due.status === "malformed";
+  const dueItems = due.items.slice(0, 2);
+  const totalItems = paycheckItems.length + dueItems.length + orderedAttentionItems.length;
   const attentionState = data.loading ? "loading"
     : data.error || !data.data ? "homeUnavailable"
       : !attentionValid ? "malformed"
-        : attention.availability.state === "unavailable" ? (paycheckItems.length > 0 ? "partial" : "unavailable")
-          : !commitmentAvailable || !budgetAvailable || paycheckUnavailable ? "partial"
+        : attention.availability.state === "unavailable"
+          ? (paycheckItems.length + dueItems.length > 0 ? "partial" : "unavailable")
+          : !commitmentAvailable || !budgetAvailable || paycheckUnavailable || dueUnavailable ? "partial"
             : totalItems === 0 ? "empty" : "available";
   const visibleAttention = ["available", "partial"].includes(attentionState)
     ? orderedAttentionItems.slice(0, 2) : [];
   const visiblePaychecks = ["available", "partial"].includes(attentionState) ? paycheckItems : [];
+  const visibleDue = ["available", "partial"].includes(attentionState) ? dueItems : [];
   const visibleCommitmentCount = visibleAttention.filter((entry) => entry.type === "commitment").length;
   const reviewCount = commitmentItems.reduce((total, item) => total + item.reviews.length, 0);
 
@@ -190,7 +232,7 @@ export default function OverviewPage() {
           onCancel={closeCashIn} pending={cashIn.pending} disabled={Boolean(recovery.source)} fieldErrors={Object.fromEntries(Object.entries(cashIn.fieldErrors).map(([field, code]) => [field, t(`capture.cashIn.${code}`)]))}
           copy={{ ...t("capture.cashIn", { returnObjects: true }) }} />}
       </div>
-      {linkStatus && <div ref={linkStatusRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage>{t(linkStatus.key)}</StatusMessage></div>}
+      {linkStatus && <div ref={linkStatusRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage tone={linkStatus.tone}>{t(linkStatus.key)}</StatusMessage></div>}
       {feedback && <div ref={feedback.source === "expense" ? expense.feedbackRef : cashIn.feedbackRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage tone={feedback.tone}>{feedback.refreshFailed
         ? t(feedback.source === "expense" ? "capture.feedback.expenseSavedRefreshFailed" : "capture.feedback.cashInSavedRefreshFailed")
           : t(feedback.outcome === "unknown" ? "capture.feedback.unknown" : feedback.outcome === "refreshed" ? "capture.feedback.refreshed"
@@ -209,7 +251,7 @@ export default function OverviewPage() {
         action={["available", "partial"].includes(attentionState) && commitmentItems.length > 0
           ? <Link to="/commitments#changes-review-heading">{commitmentItems.length > visibleCommitmentCount
             ? t("attention.viewAll", { count: reviewCount }) : t("attention.openReviews")}</Link> : null} />
-      {["available", "partial"].includes(attentionState) && visiblePaychecks.length + visibleAttention.length > 0
+      {["available", "partial"].includes(attentionState) && visiblePaychecks.length + visibleDue.length + visibleAttention.length > 0
         && <ul className="home-attention__list" aria-label={t("attention.listLabel")}>
         {visiblePaychecks.map((item) => {
           const range = item.earliestExpectedDate === item.latestExpectedDate
@@ -220,9 +262,33 @@ export default function OverviewPage() {
               { name: item.displayName, range })}
             actions={<button type="button" className="button-ghost" data-link-key={linkKey(item)}
               aria-expanded={linkTarget?.key === linkKey(item)} aria-label={t("attention.linkFor", { name: item.displayName })}
-              disabled={!canLink || Boolean(linkTarget)} onClick={() => startLink(item)}>{t("attention.link")}</button>}>
+              disabled={!canLink || Boolean(linkTarget) || Boolean(confirmTarget)} onClick={() => startLink(item)}>{t("attention.link")}</button>}>
             {linkTarget?.key === linkKey(item) && <HomePaycheckLink profileId={item.paycheckProfileId} slotAnchor={item.anchorDate}
               name={item.displayName} onLinked={() => closeLink(true)} onClose={() => closeLink(false)} />}
+          </ListRow>;
+        })}
+        {visibleDue.map((item) => {
+          const key = dueKey(item);
+          const action = item.expectedAmount === null ? "attention.recordPayment" : "attention.confirm";
+          return <ListRow key={`due-${key}`} title={item.commitmentName}
+            meta={t(item.isLate ? "attention.commitmentLate" : "attention.commitmentDue", {
+              date: formatHomeDate(item.slotAnchor, locale),
+              amount: item.expectedAmount === null
+                ? t("comingUp.rangeValue", {
+                  minimum: formatHomeProjectionAmount(item.expectedMinimumAmount, locale),
+                  maximum: formatHomeProjectionAmount(item.expectedMaximumAmount, locale),
+                })
+                : formatHomeProjectionAmount(item.expectedAmount, locale),
+            })}
+            actions={<button type="button" className="button-ghost" data-confirm-key={key}
+              aria-expanded={confirmTarget?.key === key} aria-label={t("attention.recordFor", { name: item.commitmentName })}
+              disabled={!canLink || Boolean(linkTarget) || Boolean(confirmTarget) || confirmBlocked(item)}
+              onClick={() => startConfirm(item)}>{t(action)}</button>}>
+            {confirmTarget?.key === key && <HomeCommitmentConfirm item={item}
+              createExpense={async (payload) => { await expensesApi.create(payload); return {}; }}
+              isExternallyBlocked={() => Boolean(active) || Boolean(linkTarget) || Boolean(recovery.source)}
+              onUnknown={() => recovery.mark("expense")}
+              onDone={closeConfirm} onClose={() => closeConfirm(null)} />}
           </ListRow>;
         })}
         {visibleAttention.map(({ type, item }) => {

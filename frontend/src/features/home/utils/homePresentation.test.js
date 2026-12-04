@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatHomeAmount, formatHomeDate, formatHomeProjectionAmount, isHomeAttentionSection, isHomeResponse, isHomeUpcomingSection, readHomePaycheckAttention } from "./homePresentation";
+import { formatHomeAmount, formatHomeDate, formatHomeProjectionAmount, isHomeAttentionSection, isHomeResponse, isHomeUpcomingSection, readHomeCommitmentDue, readHomePaycheckAttention } from "./homePresentation";
 
 const item = {
   kind: "expense",
@@ -260,5 +260,42 @@ describe("readHomePaycheckAttention", () => {
     expect(readHomePaycheckAttention(section([pc({ earliestExpectedDate: "2026-09-25" })]), D).status).toBe("malformed");
     expect(readHomePaycheckAttention(section([pc({ kind: "paycheck_unrecorded" })]), D).status).toBe("malformed");
     expect(readHomePaycheckAttention(section([pc(), pc(), pc(), pc()]), D).status).toBe("malformed");
+  });
+});
+
+describe("commitment due attention", () => {
+  const item = (overrides = {}) => ({
+    kind: "commitment_due", commitmentId: "c375a2a2-3f95-43b0-985e-a9360237b0b7", commitmentName: "Rent",
+    cadence: "monthly", slotAnchor: "2026-09-01", windowStart: "2026-08-30", windowEnd: "2026-09-01", isLate: false,
+    prefillDate: "2026-09-01", prefillDescription: "rent", prefillCategory: "bills",
+    expectedAmount: "10.00", expectedMinimumAmount: null, expectedMaximumAmount: null, ...overrides,
+  });
+  const section = (items) => ({ availability: { state: "available", reasonCode: null }, evaluatedOn: "2026-09-01", items });
+
+  it("reads absent, unavailable and valid sections and skips unknown kinds", () => {
+    expect(readHomeCommitmentDue(undefined, "2026-09-01")).toEqual({ status: "absent", items: [] });
+    expect(readHomeCommitmentDue({ availability: { state: "unavailable", reasonCode: "source_unavailable" }, evaluatedOn: "2026-09-01", items: null }, "2026-09-01").status).toBe("unavailable");
+    const read = readHomeCommitmentDue(section([item(), { kind: "future_kind" }]), "2026-09-01");
+    expect(read.status).toBe("available");
+    expect(read.items).toHaveLength(1);
+    expect(readHomeCommitmentDue(section([item({ expectedAmount: null, expectedMinimumAmount: "1.00", expectedMaximumAmount: "2.00" })]), "2026-09-01").status).toBe("available");
+  });
+
+  it.each([
+    ["prefill date is not the evaluation date", { prefillDate: "2026-08-31" }],
+    ["late flag disagrees with the window", { isLate: true }],
+    ["anchor outside the accepted window", { slotAnchor: "2026-09-02" }],
+    ["fixed and range both set", { expectedMinimumAmount: "1.00", expectedMaximumAmount: "2.00" }],
+    ["non-canonical amount", { expectedAmount: "10" }],
+    ["unknown cadence", { cadence: "biweekly" }],
+    ["blank description", { prefillDescription: " " }],
+  ])("treats a section as malformed when %s", (_, overrides) => {
+    expect(readHomeCommitmentDue(section([item(overrides)]), "2026-09-01").status).toBe("malformed");
+  });
+
+  it("rejects more than two items or a wrong evaluation date", () => {
+    const ids = ["a", "b", "c"].map((letter) => item({ commitmentId: `${letter}375a2a2-3f95-43b0-985e-a9360237b0b7` }));
+    expect(readHomeCommitmentDue(section(ids), "2026-09-01").status).toBe("malformed");
+    expect(readHomeCommitmentDue(section([item()]), "2026-09-02").status).toBe("malformed");
   });
 });

@@ -293,6 +293,9 @@ public sealed class HomeApiTests
         Assert.Equal("over_limit", Assert.Single(attention.GetProperty("budgetItems").EnumerateArray())
             .GetProperty("state").GetString());
         Assert.Equal(JsonValueKind.Null, attention.GetProperty("items").ValueKind);
+        var due = (await ReadAsync(owner.Client)).GetProperty("commitmentDueAttention");
+        AssertUnavailable(due);
+        Assert.Equal(JsonValueKind.Null, due.GetProperty("items").ValueKind);
     }
 
     [Theory]
@@ -564,6 +567,93 @@ public sealed class HomeApiTests
         Assert.Empty(body.GetProperty("upcoming").GetProperty("items").EnumerateArray());
         Assert.Equal(new[] { "commitment_change_review", "budget_attention" }, body.GetProperty("attention").GetProperty("kindsEvaluated")
             .EnumerateArray().Select(value => value.GetString()));
+    }
+
+    [Fact]
+    public async Task Commitment_due_rows_are_owner_scoped_ordered_late_first_and_capped_at_two()
+    {
+        var now = new DateTimeOffset(2026, 10, 29, 18, 0, 0, TimeSpan.Zero);
+        await using var app = new HomeTestApplication(now);
+        using var owner = await app.CreateAuthenticatedUserAsync("home-due@example.com");
+        using var other = await app.CreateAuthenticatedUserAsync("home-due-other@example.com");
+
+        await SeedDueCommitmentAsync(app, owner.Id, "On time", "on time bill", 29, 0, 0);
+        var late = await SeedDueCommitmentAsync(app, owner.Id, "Late range", "range bill", 25, 0, 2, range: true);
+        await SeedDueCommitmentAsync(app, owner.Id, "Wide window", "wide bill", 27, 0, 5);
+        var lateFixed = await SeedDueCommitmentAsync(app, owner.Id, "Late fixed", "fixed bill", 28, 0, 0);
+        await SeedDueCommitmentAsync(app, other.Id, "Foreign due secret", "secret bill", 29, 0, 0);
+
+        var body = await ReadAsync(owner.Client);
+        var section = body.GetProperty("commitmentDueAttention");
+        AssertAvailable(section);
+        Assert.Equal("2026-10-29", section.GetProperty("evaluatedOn").GetString());
+        var items = section.GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal([late, lateFixed], items.Select(value => value.GetProperty("commitmentId").GetGuid()));
+
+        var first = items[0];
+        Assert.Equal("commitment_due", first.GetProperty("kind").GetString());
+        Assert.Equal("Late range", first.GetProperty("commitmentName").GetString());
+        Assert.Equal("monthly", first.GetProperty("cadence").GetString());
+        Assert.Equal("2026-10-25", first.GetProperty("slotAnchor").GetString());
+        Assert.Equal("2026-10-25", first.GetProperty("windowStart").GetString());
+        Assert.Equal("2026-10-27", first.GetProperty("windowEnd").GetString());
+        Assert.True(first.GetProperty("isLate").GetBoolean());
+        Assert.Equal("2026-10-29", first.GetProperty("prefillDate").GetString());
+        Assert.Equal("range bill", first.GetProperty("prefillDescription").GetString());
+        Assert.Equal("bills", first.GetProperty("prefillCategory").GetString());
+        Assert.Equal(JsonValueKind.Null, first.GetProperty("expectedAmount").ValueKind);
+        Assert.Equal("20.00", first.GetProperty("expectedMinimumAmount").GetString());
+        Assert.Equal("30.50", first.GetProperty("expectedMaximumAmount").GetString());
+        Assert.Equal("10.00", items[1].GetProperty("expectedAmount").GetString());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("expectedMinimumAmount").ValueKind);
+        Assert.DoesNotContain("Foreign due secret", body.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("secret bill", body.GetRawText(), StringComparison.Ordinal);
+        Assert.Empty(body.GetProperty("upcoming").GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Recording_the_prefilled_expense_removes_the_due_row_on_the_next_read()
+    {
+        var now = new DateTimeOffset(2026, 10, 29, 18, 0, 0, TimeSpan.Zero);
+        await using var app = new HomeTestApplication(now);
+        using var owner = await app.CreateAuthenticatedUserAsync("home-due-confirm@example.com");
+        var id = await SeedDueCommitmentAsync(app, owner.Id, "Rent", "Rent Payment", 29, 0, 0);
+
+        var item = Assert.Single((await ReadAsync(owner.Client))
+            .GetProperty("commitmentDueAttention").GetProperty("items").EnumerateArray());
+        Assert.Equal(id, item.GetProperty("commitmentId").GetGuid());
+        Assert.False(item.GetProperty("isLate").GetBoolean());
+
+        using var created = await owner.Client.PostAsJsonAsync("/api/expenses", new
+        {
+            description = item.GetProperty("prefillDescription").GetString(),
+            amount = item.GetProperty("expectedAmount").GetString(),
+            date = item.GetProperty("prefillDate").GetString(),
+            category = item.GetProperty("prefillCategory").GetString()
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        var after = await ReadAsync(owner.Client);
+        Assert.Empty(after.GetProperty("commitmentDueAttention").GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Commitment_due_alone_keeps_home_available()
+    {
+        await using var app = new HomeTestApplication(
+            Now,
+            new ThrowingActivityReader(new SyntheticDbException()),
+            new ThrowingUpcomingReader(new TimeoutException()),
+            new DueOnlyAttentionReader());
+        using var owner = await app.CreateAuthenticatedUserAsync("home-due-only@example.com");
+
+        using var response = await owner.Client.GetAsync(Route);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        AssertUnavailable(body.GetProperty("attention"));
+        AssertUnavailable(body.GetProperty("paycheckAttention"));
+        AssertAvailable(body.GetProperty("commitmentDueAttention"));
     }
 
     [Fact]
@@ -877,6 +967,45 @@ public sealed class HomeApiTests
         await context.SaveChangesAsync();
     }
 
+    private static async Task<Guid> SeedDueCommitmentAsync(
+        FinancialApiTestApplicationBase app,
+        string ownerId,
+        string name,
+        string description,
+        int day,
+        int before,
+        int after,
+        bool range = false)
+    {
+        var evidence = new[]
+        {
+            await app.SeedExpenseAsync(ownerId, description, 10m, new DateOnly(2026, 8, day), "bills"),
+            await app.SeedExpenseAsync(ownerId, description, 10m, new DateOnly(2026, 9, day), "bills")
+        };
+        using var scope = app.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+        var at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var commitment = new Commitment
+        {
+            Id = Guid.NewGuid(), OwnerId = ownerId, Name = name, Category = "bills",
+            Lifecycle = CommitmentLifecycle.Active, Cadence = CommitmentCadence.Monthly,
+            TimingKind = CommitmentTimingKind.DayOfMonth, ExpectedDay = day,
+            WindowBeforeDays = before, WindowAfterDays = after,
+            AmountMode = range ? CommitmentAmountMode.Range : CommitmentAmountMode.Fixed,
+            ExpectedAmount = range ? null : 10m,
+            ExpectedMinimumAmount = range ? 20m : null,
+            ExpectedMaximumAmount = range ? 30.5m : null,
+            CreatedAt = at, UpdatedAt = at,
+            Occurrences = evidence.Select(expense => new CommitmentOccurrence
+            {
+                ExpenseId = expense.Id, Kind = CommitmentOccurrenceKind.ConfirmationEvidence, LinkedAt = at
+            }).ToList()
+        };
+        context.Commitments.Add(commitment);
+        await context.SaveChangesAsync();
+        return commitment.Id;
+    }
+
     private static PaycheckProfile RangeProfile(
         string ownerId,
         string name,
@@ -980,26 +1109,38 @@ internal sealed class ThrowingActivityReader(Exception exception) : IHomeActivit
 
 internal sealed class ThrowingAttentionReader(Exception exception) : IHomeAttentionReader
 {
-    public Task<HomeAttentionSectionResponse> ReadAsync(
+    public Task<HomeAttentionReadResult> ReadAsync(
         string ownerId,
         DateOnly evaluatedOn,
         DateOnly activityThroughDate,
         CancellationToken cancellationToken) =>
-        Task.FromException<HomeAttentionSectionResponse>(exception);
+        Task.FromException<HomeAttentionReadResult>(exception);
+}
+
+internal sealed class DueOnlyAttentionReader : IHomeAttentionReader
+{
+    public Task<HomeAttentionReadResult> ReadAsync(
+        string ownerId,
+        DateOnly evaluatedOn,
+        DateOnly activityThroughDate,
+        CancellationToken cancellationToken) => Task.FromResult(new HomeAttentionReadResult(
+        HomeAttentionSectionResponse.Unavailable(evaluatedOn),
+        new HomeCommitmentDueAttentionSectionResponse(
+            new HomeSectionAvailabilityResponse("available", null), evaluatedOn, [])));
 }
 
 internal sealed class RecordingAttentionReader : IHomeAttentionReader
 {
     public bool Called { get; private set; }
 
-    public Task<HomeAttentionSectionResponse> ReadAsync(
+    public Task<HomeAttentionReadResult> ReadAsync(
         string ownerId,
         DateOnly evaluatedOn,
         DateOnly activityThroughDate,
         CancellationToken cancellationToken)
     {
         Called = true;
-        return Task.FromResult(new HomeAttentionSectionResponse(
+        return Task.FromResult(new HomeAttentionReadResult(new HomeAttentionSectionResponse(
             new HomeSectionAvailabilityResponse("available", null),
             ["commitment_change_review"], [], [],
             new Dictionary<string, HomeSectionAvailabilityResponse>
@@ -1007,7 +1148,9 @@ internal sealed class RecordingAttentionReader : IHomeAttentionReader
                 ["commitment_change_review"] = new("available", null),
                 ["budget_attention"] = new("available", null)
             },
-            evaluatedOn));
+            evaluatedOn),
+            new HomeCommitmentDueAttentionSectionResponse(
+                new HomeSectionAvailabilityResponse("available", null), evaluatedOn, [])));
     }
 }
 
@@ -1018,6 +1161,12 @@ internal sealed class ThrowingCommitmentChangeReadService(Exception exception) :
         DateOnly evaluatedOn,
         CancellationToken cancellationToken) =>
         Task.FromException<CommitmentChangesResponse>(exception);
+
+    public Task<CommitmentHomeEvaluation> EvaluateHomeCommitmentsAsync(
+        string ownerId,
+        DateOnly evaluatedOn,
+        CancellationToken cancellationToken) =>
+        Task.FromException<CommitmentHomeEvaluation>(exception);
 }
 
 internal sealed class ThrowingUpcomingReader(Exception exception) : IHomePaycheckReader

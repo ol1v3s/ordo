@@ -225,6 +225,46 @@ export function readHomePaycheckAttention(section, evaluatedOn) {
   return { status: "available", items: known };
 }
 
+const COMMITMENT_CADENCES = new Set(["weekly", "monthly", "yearly"]);
+
+function isCommitmentDueItem(value, evaluatedOn) {
+  if (!value || typeof value !== "object"
+      || typeof value.commitmentId !== "string" || !PROFILE_ID.test(value.commitmentId)
+      || value.commitmentId.toLowerCase() === EMPTY_PROFILE_ID
+      || typeof value.commitmentName !== "string" || value.commitmentName.trim().length === 0
+      || !COMMITMENT_CADENCES.has(value.cadence)
+      || !isDateOnly(value.slotAnchor) || !isDateOnly(value.windowStart) || !isDateOnly(value.windowEnd)
+      || value.windowStart > value.slotAnchor || value.slotAnchor > value.windowEnd
+      || value.prefillDate !== evaluatedOn || value.windowStart > value.prefillDate
+      || typeof value.isLate !== "boolean" || value.isLate !== value.prefillDate > value.windowEnd
+      || typeof value.prefillDescription !== "string" || value.prefillDescription.trim().length === 0
+      || typeof value.prefillCategory !== "string" || value.prefillCategory.trim().length === 0) return false;
+  if (value.expectedAmount !== null) {
+    return parseCanonicalAmount(value.expectedAmount) !== null
+      && value.expectedMinimumAmount === null && value.expectedMaximumAmount === null;
+  }
+  const minimum = parseCanonicalAmount(value.expectedMinimumAmount);
+  const maximum = parseCanonicalAmount(value.expectedMaximumAmount);
+  return minimum !== null && maximum !== null && minimum.cents <= maximum.cents;
+}
+
+// Reads the optional top-level commitmentDueAttention section, like paycheck attention:
+// missing = "absent" (older server), malformed = this family unavailable, unknown kinds skipped.
+export function readHomeCommitmentDue(section, evaluatedOn) {
+  if (section === undefined) return { status: "absent", items: [] };
+  if (!section || typeof section !== "object" || section.evaluatedOn !== evaluatedOn
+      || !isDateOnly(section.evaluatedOn) || !isAvailability(section, "items")) {
+    return { status: "malformed", items: [] };
+  }
+  if (section.availability.state === "unavailable") return { status: "unavailable", items: [] };
+  const known = section.items.filter((item) => item && typeof item === "object" && item.kind === "commitment_due");
+  if (known.length > 2 || !known.every((item) => isCommitmentDueItem(item, evaluatedOn))
+      || new Set(known.map((item) => item.commitmentId)).size !== known.length) {
+    return { status: "malformed", items: [] };
+  }
+  return { status: "available", items: known };
+}
+
 export function isHomeResponse(value) {
   if (!value || typeof value !== "object"
       || typeof value.generatedAt !== "string" || Number.isNaN(Date.parse(value.generatedAt))

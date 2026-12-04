@@ -49,7 +49,16 @@ public interface ICommitmentChangeReadService
         string ownerId,
         DateOnly evaluatedOn,
         CancellationToken cancellationToken);
+
+    Task<CommitmentHomeEvaluation> EvaluateHomeCommitmentsAsync(
+        string ownerId,
+        DateOnly evaluatedOn,
+        CancellationToken cancellationToken);
 }
+
+public sealed record CommitmentHomeEvaluation(
+    CommitmentChangesResponse Changes,
+    IReadOnlyList<CommitmentDueSlot> DueSlots);
 
 public sealed class CommitmentService(
     BudgetContext context,
@@ -287,6 +296,20 @@ public sealed class CommitmentService(
         CancellationToken cancellationToken)
     {
         var state = await LoadChangeStateAsync(ownerId, evaluatedOn, cancellationToken);
+        return ToChangesResponse(state, evaluatedOn);
+    }
+
+    public async Task<CommitmentHomeEvaluation> EvaluateHomeCommitmentsAsync(
+        string ownerId,
+        DateOnly evaluatedOn,
+        CancellationToken cancellationToken)
+    {
+        var state = await LoadChangeStateAsync(ownerId, evaluatedOn, cancellationToken, includeDueSlots: true);
+        return new CommitmentHomeEvaluation(ToChangesResponse(state, evaluatedOn), state.DueSlots);
+    }
+
+    private static CommitmentChangesResponse ToChangesResponse(ChangeState state, DateOnly evaluatedOn)
+    {
         var commitmentsById = state.Commitments.ToDictionary(value => value.Id);
         return new CommitmentChangesResponse(
             evaluatedOn,
@@ -491,7 +514,8 @@ public sealed class CommitmentService(
     private async Task<ChangeState> LoadChangeStateAsync(
         string ownerId,
         DateOnly evaluatedOn,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool includeDueSlots = false)
     {
         var commitments = await context.Commitments.AsNoTracking()
             .Where(value => value.OwnerId == ownerId)
@@ -505,13 +529,45 @@ public sealed class CommitmentService(
         foreach (var occurrence in commitments.SelectMany(value => value.Occurrences))
             occurrence.Expense = expensesById.GetValueOrDefault(occurrence.ExpenseId);
 
+        IReadOnlyList<CommitmentDueSlot> dueSlots = [];
+        if (includeDueSlots)
+        {
+            // Expenses dated after evaluatedOn only hide a due slot (a payment
+            // recorded ahead of time); they never feed Detect.
+            var laterThrough = LaterExpenseHorizon(commitments, evaluatedOn);
+            var later = await context.Expenses.AsNoTracking()
+                .Where(value => value.UserId == ownerId
+                    && value.Date > evaluatedOn
+                    && value.Date <= laterThrough)
+                .ToListAsync(cancellationToken);
+            dueSlots = changeDetector.DetectDueSlots(
+                ownerId, commitments, expenses.Concat(later), evaluatedOn);
+        }
+
         return new ChangeState(
             commitments,
             changeDetector.Detect(ownerId, commitments, expenses, evaluatedOn),
             await context.CommitmentChangeDismissals.AsNoTracking()
                 .Where(value => value.OwnerId == ownerId)
                 .ToListAsync(cancellationToken),
-            await LoadImportedExpenseIdsAsync(ownerId, cancellationToken));
+            await LoadImportedExpenseIdsAsync(ownerId, cancellationToken),
+            dueSlots);
+    }
+
+    // A due slot's plausibility envelope ends at most
+    // max(before, default) + max(after, default) days after evaluatedOn.
+    private static DateOnly LaterExpenseHorizon(IEnumerable<Commitment> commitments, DateOnly evaluatedOn)
+    {
+        long reach = 0;
+        foreach (var commitment in commitments.Where(value => value.Lifecycle == CommitmentLifecycle.Active))
+        {
+            var defaultDays = commitment.Cadence == CommitmentCadence.Weekly ? 3 : 6;
+            reach = Math.Max(reach,
+                (long)Math.Max(commitment.WindowBeforeDays, defaultDays)
+                + Math.Max(commitment.WindowAfterDays, defaultDays));
+        }
+        var last = (long)DateOnly.MaxValue.DayNumber;
+        return DateOnly.FromDayNumber((int)Math.Min(last, evaluatedOn.DayNumber + reach));
     }
 
     private async Task<HashSet<int>> LoadImportedExpenseIdsAsync(string ownerId, CancellationToken cancellationToken) =>
@@ -991,7 +1047,8 @@ public sealed class CommitmentService(
         IReadOnlyList<Commitment> Commitments,
         IReadOnlyList<CommitmentChangeDetection> Detections,
         IReadOnlyList<CommitmentChangeDismissal> Dismissals,
-        HashSet<int> ImportedExpenseIds);
+        HashSet<int> ImportedExpenseIds,
+        IReadOnlyList<CommitmentDueSlot> DueSlots);
 
     private enum ChangeDecisionAction
     {

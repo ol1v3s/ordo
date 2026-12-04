@@ -36,6 +36,9 @@ enum HomeValidation {
                             attention: attention, upcoming: upcoming,
                             paycheckAttention: root["paycheckAttention"].map {
                                 paycheckAttentionSection($0, evaluatedOn: upcomingEvaluatedOn)
+                            } ?? .absent,
+                            commitmentDue: root["commitmentDueAttention"].map {
+                                commitmentDueSection($0, evaluatedOn: upcomingEvaluatedOn)
                             } ?? .absent)
     }
 
@@ -243,6 +246,57 @@ enum HomeValidation {
         return PaycheckAttentionItem(kind: kind, profileId: profileId, displayName: name, cadence: cadence,
                                      anchorDate: anchor, earliestExpectedDate: earliest,
                                      latestExpectedDate: latest, amount: amount)
+    }
+
+    // MARK: Commitment due
+
+    /// Port of `readHomeCommitmentDue`: malformed makes only this family unavailable and unknown
+    /// kinds are skipped.
+    private static func commitmentDueSection(_ value: JSONValue, evaluatedOn: CalendarDate) -> CommitmentDueState {
+        guard value.objectValue != nil, date(value["evaluatedOn"]) == evaluatedOn,
+              let available = availability(value, itemsKey: "items") else { return .unavailable }
+        guard available, let rows = value["items"]?.arrayValue else { return .unavailable }
+        let known = rows.filter { $0["kind"]?.stringValue == "commitment_due" }
+        guard known.count <= 2 else { return .unavailable }
+        var items: [CommitmentDueItem] = []
+        for row in known {
+            guard let item = commitmentDueItem(row, evaluatedOn: evaluatedOn),
+                  !items.contains(where: { $0.commitmentId == item.commitmentId }) else { return .unavailable }
+            items.append(item)
+        }
+        return .available(items)
+    }
+
+    private static func commitmentDueItem(_ value: JSONValue, evaluatedOn: CalendarDate) -> CommitmentDueItem? {
+        guard value.objectValue != nil,
+              let id = value["commitmentId"]?.stringValue, isUUID(id),
+              let name = value["commitmentName"]?.stringValue, !isBlank(name),
+              let cadenceText = value["cadence"]?.stringValue, let cadence = CommitmentDueItem.Cadence(rawValue: cadenceText),
+              let anchor = date(value["slotAnchor"]),
+              let start = date(value["windowStart"]),
+              let end = date(value["windowEnd"]),
+              start <= anchor, anchor <= end,
+              let prefillDate = date(value["prefillDate"]), prefillDate == evaluatedOn, start <= prefillDate,
+              case .bool(let isLate)? = value["isLate"], isLate == (prefillDate > end),
+              let description = value["prefillDescription"]?.stringValue, !isBlank(description),
+              let category = value["prefillCategory"]?.stringValue, !isBlank(category),
+              let amount = commitmentAmount(value) else { return nil }
+        return CommitmentDueItem(commitmentId: id, name: name, cadence: cadence, slotAnchor: anchor,
+                                 windowStart: start, windowEnd: end, isLate: isLate, prefillDate: prefillDate,
+                                 prefillDescription: description, prefillCategory: category, amount: amount)
+    }
+
+    private static func commitmentAmount(_ value: JSONValue) -> UpcomingItem.Amount? {
+        if let text = value["expectedAmount"]?.stringValue {
+            guard let money = Money.parse(text), value["expectedMinimumAmount"].isExplicitNull,
+                  value["expectedMaximumAmount"].isExplicitNull else { return nil }
+            return .fixed(money)
+        }
+        guard value["expectedAmount"].isExplicitNull,
+              let minText = value["expectedMinimumAmount"]?.stringValue, let minimum = Money.parse(minText),
+              let maxText = value["expectedMaximumAmount"]?.stringValue, let maximum = Money.parse(maxText),
+              minimum.cents <= maximum.cents else { return nil }
+        return .range(minimum: minimum, maximum: maximum)
     }
 
     // MARK: Upcoming

@@ -21,7 +21,13 @@
       "amountPlaceholder": "Monto",
       "descriptionPlaceholder": "Descripción",
       "categoryPlaceholder": "Elige una categoría",
-      "categories": { "food": "Comida", "transport": "Transporte", "bills": "Servicios", "entertainment": "Entretenimiento", "other": "Otra" },
+      "categories": {
+        "food": "Comida",
+        "transport": "Transporte",
+        "bills": "Servicios",
+        "entertainment": "Entretenimiento",
+        "other": "Otra"
+      },
       "customCategoryPlaceholder": "Categoría personalizada",
       "amountInvalid": "Ingresa un monto mayor que cero, con hasta dos decimales (máximo 9999999999999999.99).",
       "fieldsRequired": "Completa los campos obligatorios del gasto."
@@ -78,7 +84,16 @@
     "openReviews": "Revisar gastos recurrentes",
     "paycheckExpected": "{{name}} esperado {{range}}",
     "paycheckUnrecorded": "{{name}} sin registrar (esperado {{range}}). Registra o vincula el depósito.",
-    "link": "Vincular", "linkFor": "Vincular un depósito a {{name}}", "linked": "Depósito vinculado.", "linkedRefreshFailed": "Depósito vinculado. Inicio no pudo actualizarse.", "linkUnavailable": "Esta fecha de nómina no se puede vincular aquí. Abre Nómina para revisarla.", "checkAgain": "Comprobar de nuevo", "linkLoading": "Cargando calendario de nómina…", "linkCancel": "Cancelar", "linkRetry": "Intentar de nuevo", "openPaychecks": "Abrir nóminas",
+    "link": "Vincular",
+    "linkFor": "Vincular un depósito a {{name}}",
+    "linked": "Depósito vinculado.",
+    "linkedRefreshFailed": "Depósito vinculado. Inicio no pudo actualizarse.",
+    "linkUnavailable": "Esta fecha de nómina no se puede vincular aquí. Abre Nómina para revisarla.",
+    "checkAgain": "Comprobar de nuevo",
+    "linkLoading": "Cargando calendario de nómina…",
+    "linkCancel": "Cancelar",
+    "linkRetry": "Intentar de nuevo",
+    "openPaychecks": "Abrir nóminas",
     "openPaychecksFor": "Abrir nóminas de {{name}}",
     "openBudgets": "Abrir presupuestos",
     "openBudgetForCategory": "Abrir el presupuesto de {{category}}",
@@ -94,7 +109,18 @@
       "amount": "Cambio de monto por revisar",
       "timing": "Cambio de fecha por revisar",
       "missing": "Revisa si este gasto recurrente sigue activo"
-    }
+    },
+    "commitmentDue": "Vence el {{date}} · {{amount}}",
+    "commitmentLate": "Atrasado: vencía el {{date}} · {{amount}}",
+    "confirm": "Confirmar",
+    "recordPayment": "Registrar gasto",
+    "recordFor": "Registrar el gasto de {{name}}",
+    "commitmentRange": "Rango esperado: {{minimum}}–{{maximum}}. Ingresa el monto que pagaste.",
+    "commitmentEdited": "Cambiaste los datos, así que este elemento puede seguir en Requiere tu atención.",
+    "commitmentImportHint": "Si importas estados de cuenta, importa este gasto en su lugar para evitar un duplicado.",
+    "recorded": "Gasto registrado.",
+    "recordedRefreshFailed": "Gasto registrado. No se pudo actualizar Inicio.",
+    "recordUnknown": "No pudimos confirmar si se guardó el gasto. Revisa Transacciones antes de intentarlo de nuevo."
   },
   "comingUp": {
     "heading": "Próximos pagos de nómina",

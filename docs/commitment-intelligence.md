@@ -155,6 +155,41 @@ are filtered to that owner before response mapping. Paused and ended
 commitments are not returned. Matching-unavailable cases are successful data,
 and a user with no active commitments receives a dated empty collection.
 
+### Commitment due slots
+
+Home shows a due recurring expense (#365). `DetectDueSlots` reuses the same
+preparation as `Detect` (owner filter, active only, identity, shared-identity
+fail closed, slots, assignment). `Detect` output and fingerprints are
+unchanged (golden test).
+
+For an active, matching-available commitment and `T` = UTC `evaluatedOn`,
+slot S is due only if all hold; otherwise there is no row (fail closed):
+
+- S is one of the slots `Detect` builds for `T`.
+- `T` is inside the visible span: accepted window start
+  (`anchor - WindowBeforeDays`) to plausibility end
+  (`anchor + max(WindowAfterDays, 3 weekly / 6 otherwise)`).
+- `T` is after the latest confirmation date.
+- An Expense dated `T` would be assigned to S alone: S is the strictly nearest
+  anchor among slots whose envelope contains `T`. Ties give no row.
+- S has no assigned Expense and is not ambiguous.
+- S is not covered by an early payment. `Detect` starts slots after the latest
+  confirmation, so a payment made early across a period boundary (rent due the
+  1st, paid Jan 30) leaves its slot looking open in `Detect`. The due rule
+  excludes S when the latest confirmation is inside S's envelope and S is its
+  nearest anchor, or tied. `Detect` keeps this quirk.
+- No identity Expense dated after `T` sits inside S's envelope.
+
+`isLate` is `T > anchor + WindowAfterDays`. At most one due slot per
+commitment.
+
+"Paid" is the existing slot assignment. Confirm records an ordinary Expense
+with the commitment identity dated `prefillDate = T`; by the rule above it is
+credited to S, so the next read drops the row. A late Confirm is a truthful
+late observation and may feed timing review. When the span ends unpaid, the
+row drops off and the existing missing review applies (2 misses weekly or
+monthly, 1 yearly). Linking an existing transaction is deferred (#368).
+
 ### Change-review persistence staging
 
 The first change-review persistence slice adds only the additive

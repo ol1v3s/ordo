@@ -318,8 +318,12 @@ a paycheck-linked inflow appears once with relationship metadata. Coming Up
 contains only bounded active paycheck projections and remains structurally
 separate from actual activity. Needs Attention evaluates pending commitment
 change reviews, recorded-spending-versus-budget conditions, and paychecks
-expected or not recorded, independently. The paycheck prompt is read-only and
-creates no money or status.
+expected or not recorded, and recurring expenses due today, independently.
+The paycheck and due prompts are read-only and create no money or status.
+Confirming a due recurring expense records an ordinary Expense through the
+existing create endpoint, dated with the server's `evaluatedOn`; nothing is
+auto-created and no payment link is stored. Due-slot rules are in
+[`commitment-intelligence.md`](commitment-intelligence.md#commitment-due-slots).
 Each family's availability distinguishes a successful quiet result from an
 unavailable evaluation; failure in one family does not erase a trustworthy
 result from the other.
