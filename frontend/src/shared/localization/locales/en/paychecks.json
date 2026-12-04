@@ -151,6 +151,7 @@
     "sourceExisting": "Use a saved deposit",
     "search": "Search deposits",
     "loadError": "We couldn’t load your deposits. Cancel and try again.",
+    "targetUnavailable": "That pay date can’t be linked here. Choose a pay date below.", "targetMayBeLinked": "A deposit may already be linked to that pay date. Check your linked deposits before adding another.",
     "chooseLegend": "Choose a deposit",
     "noMatches": "No saved deposits match.",
     "link": "Link this deposit",

@@ -53,6 +53,10 @@ struct RecordReceiptSheet: View {
                         Text(verbatim: presenter.slotLabel(remembered, stale: true)).tag(Optional(remembered.anchor))
                     }
                 }
+                if model.targetUnavailable {
+                    InlineStatusView(systemImage: "info.circle",
+                                     message: l10n.string(.paychecksIosTargetUnavailableNote), tone: .info)
+                }
                 if model.isSlotStale {
                     InlineStatusView(systemImage: "exclamationmark.triangle",
                                      message: l10n.string(.paychecksIosStaleSlotNote), tone: .warning)

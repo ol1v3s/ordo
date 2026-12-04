@@ -33,3 +33,18 @@ export function pickReceiptSlot(slots, date) {
   }
   return best ?? slots[0];
 }
+
+// Today clamped into the slot's expected range, so the slot picker lands on that slot.
+export function dateForReceiptSlot(slot, today) {
+  if (today < slot.earliestExpectedDate) return slot.earliestExpectedDate;
+  if (today > slot.latestExpectedDate) return slot.latestExpectedDate;
+  return today;
+}
+
+// The offered slot with this anchor, only when the picker agrees with the clamped date; else null.
+export function targetReceiptSlot(slots, anchor, today) {
+  if (!Array.isArray(slots)) return null;
+  const slot = slots.find((candidate) => candidate.anchor === anchor);
+  if (!slot) return null;
+  return pickReceiptSlot(slots, dateForReceiptSlot(slot, today))?.anchor === anchor ? slot : null;
+}

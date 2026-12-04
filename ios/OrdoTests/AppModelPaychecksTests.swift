@@ -152,3 +152,61 @@ private func session(_ access: String, _ refresh: String) -> StubResponse {
         #expect(!"\(PaycheckWrite(operation: .removeReceipt(id: PaycheckFixtures.id1, inflowId: 5)))".contains(PaycheckFixtures.id1))
     }
 }
+
+@MainActor @Suite struct AppModelHomeLinkTests {
+    @Test func linkingStaysOnHomeAndOpensTheFormForThatPayDate() async throws {
+        let rig = try await PaycheckRig.signedIn()
+        let profile = try #require(try await openProfile(rig))
+        await rig.model.linkPaycheck(profileId: profile.id, anchor: try #require(profile.slots.first).anchor)
+        #expect(rig.model.selectedTab == .home)
+        #expect(rig.model.paychecksModel.receiptOrigin == .home)
+        #expect(rig.model.paychecksModel.isSheetPresented)
+        #expect(!rig.model.isLinkingPaycheck)
+        #expect(!rig.model.linkUnavailable)
+    }
+
+    @Test func aMissingScheduleSetsTheLinkIssueAndOpensNothing() async throws {
+        let rig = try await PaycheckRig.signedIn()
+        await rig.model.linkPaycheck(profileId: "00000000-0000-4000-8000-000000000000", anchor: PaycheckFixtures.date("2026-10-16"))
+        #expect(rig.model.linkUnavailable)
+        #expect(rig.model.paychecksModel.receipt == nil)
+        rig.model.dismissLinkUnavailable()
+        #expect(!rig.model.linkUnavailable)
+    }
+
+    @Test func linkIsRefusedOffHomeAndWhileAFormIsOpen() async throws {
+        let rig = try await PaycheckRig.signedIn()
+        let profile = try #require(try await openProfile(rig))
+        let anchor = try #require(profile.slots.first).anchor
+        rig.model.selectedTab = .plan
+        await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor)
+        #expect(rig.model.paychecksModel.receipt == nil && !rig.model.linkUnavailable)
+        rig.model.selectedTab = .home
+        await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor)
+        #expect(rig.model.paychecksModel.receipt != nil)
+        let reads = rig.transport.count("/api/paychecks")
+        await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor)
+        #expect(rig.transport.count("/api/paychecks") == reads)
+    }
+
+    @Test func aSecondTapIsRefusedWhileTheFirstIsReading() async throws {
+        let rig = try await PaycheckRig.signedIn()
+        let profile = try #require(try await openProfile(rig))
+        let anchor = try #require(profile.slots.first).anchor
+        let gate = Gate()
+        rig.transport.route("/api/paychecks") { _ in await gate.wait(); return try StubResponse(200, fixture: "paychecks-full") }
+        let reads = rig.transport.count("/api/paychecks")
+        let first = Task { await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor) }
+        #expect(await waitUntil { await MainActor.run { rig.model.isLinkingPaycheck } })
+        await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor)
+        await gate.release()
+        await first.value
+        #expect(rig.transport.count("/api/paychecks") == reads + 1)
+        #expect(!rig.model.isLinkingPaycheck)
+    }
+
+    private func openProfile(_ rig: PaycheckRig) async throws -> PaycheckProfile? {
+        await rig.model.paychecksModel.loadIfNeeded()
+        return rig.model.paychecksModel.snapshot?.profiles.first(where: { $0.canLinkDeposit })
+    }
+}

@@ -185,6 +185,35 @@ final class AppModel {
         return true
     }
 
+    /// True while Home's Link is reading paychecks before it opens the form: a second tap is refused.
+    private(set) var isLinkingPaycheck = false
+    /// Home could not open the form (read failed, schedule not linkable); Home offers Open paychecks.
+    private(set) var linkUnavailable = false
+
+    func dismissLinkUnavailable() { linkUnavailable = false }
+
+    /// Home's Link: reads paychecks, then opens the receipt form over Home for that schedule and
+    /// pay date. Stays on Home. Refused while a write, another modal or the capture sheet is open,
+    /// and re-checked after the read.
+    func linkPaycheck(profileId: String, anchor: CalendarDate) async {
+        func blocked() -> Bool {
+            selectedTab != .home || isWriteInFlight || isOtherModalPresented
+                || captureModel.isSheetPresented || paychecksModel.writePhase != .idle || paychecksModel.receipt != nil
+        }
+        guard !isLinkingPaycheck, !blocked() else { return }
+        isLinkingPaycheck = true
+        linkUnavailable = false
+        defer { isLinkingPaycheck = false }
+        let fresh = await paychecksModel.refresh()
+        guard !blocked() else { return }
+        guard fresh, let profile = paychecksModel.snapshot?.profiles.first(where: { $0.id == profileId }),
+              profile.canLinkDeposit, paychecksModel.canWrite else {
+            linkUnavailable = true
+            return
+        }
+        paychecksModel.beginReceipt(profile, slotAnchor: anchor, origin: .home)
+    }
+
     /// Any sheet, full-screen cover or confirmation open outside Home's own capture flow. A widget
     /// link never navigates while one is open: switching tabs could discard what the user is doing.
     var isOtherModalPresented: Bool {

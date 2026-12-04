@@ -9,13 +9,14 @@ import { paychecksApi } from "../../features/paychecks/api/paychecksApi";
 import { expensesApi } from "../../features/expenses/api/expensesApi";
 import { inflowsApi } from "../../features/inflows/api/inflowsApi";
 import { isHomeAttentionSection } from "../../features/home/utils/homePresentation";
+import { makeCandidateResponse, makePaycheck, makePaychecksResponse } from "../../features/paychecks/test/paycheckFixtures";
 import { clearSession, establishSession } from "../../shared/auth/session";
 import i18n from "../../shared/localization/i18n";
 
 vi.mock("../../features/home/api/homeApi", () => ({ homeApi: { getHome: vi.fn() } }));
-vi.mock("../../features/paychecks/api/paychecksApi", () => ({ paychecksApi: { getPaychecks: vi.fn() } }));
+vi.mock("../../features/paychecks/api/paychecksApi", () => ({ paychecksApi: { getPaychecks: vi.fn(), getCandidates: vi.fn(), recordReceipt: vi.fn() } }));
 vi.mock("../../features/expenses/api/expensesApi", () => ({ expensesApi: { create: vi.fn() } }));
-vi.mock("../../features/inflows/api/inflowsApi", () => ({ inflowsApi: { create: vi.fn() } }));
+vi.mock("../../features/inflows/api/inflowsApi", () => ({ inflowsApi: { create: vi.fn(), getAll: vi.fn() } }));
 
 const response = (data) => ({ data });
 const availableUpcoming = (items = []) => ({
@@ -83,7 +84,7 @@ const withPaycheck = (paycheckAttention, attention = availableAttention()) =>
   ({ ...home([], availableUpcoming(), attention), paycheckAttention });
 
 describe("paycheck attention on Home", () => {
-  it("shows paycheck rows first, then existing rows, linking to Paychecks", async () => {
+  it("shows paycheck rows first, then existing rows, with a Link action on paycheck rows", async () => {
     const attention = availableAttention([], [
       { kind: "budget_attention", category: "Groceries", state: "over_limit", spentAmount: "110.00", limitAmount: "100.00" },
     ]);
@@ -98,7 +99,9 @@ describe("paycheck attention on Home", () => {
     expect(rows[0]).toHaveTextContent("Old pay not recorded (expected");
     expect(rows[1]).toHaveTextContent("Primary paycheck expected");
     expect(rows[2]).toHaveTextContent("Groceries");
-    expect(within(rows[0]).getByRole("link", { name: "Open paychecks for Old pay" })).toHaveAttribute("href", "/paychecks");
+    expect(within(rows[0]).getByRole("button", { name: "Link a deposit to Old pay" })).toBeInTheDocument();
+    expect(within(rows[1]).getByRole("button", { name: "Link a deposit to Primary paycheck" })).toBeInTheDocument();
+    expect(within(rows[2]).queryByRole("button", { name: /Link a deposit/ })).toBeNull();
   });
 
   it("renders up to three paycheck rows", async () => {
@@ -640,5 +643,94 @@ describe("capture-first Home", () => {
     await user.selectOptions(screen.getByLabelText("Category"), "food");
     await user.click(screen.getByRole("button", { name: "Save expense" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Check the complete list of transactions" })).toBeInTheDocument();
+  });
+});
+
+describe("linking a paycheck deposit from Home", () => {
+  const profile = makePaycheck({ receiptSlots: [
+    { relation: "current", anchor: "2026-09-02", earliestExpectedDate: "2026-09-01", latestExpectedDate: "2026-09-03" },
+    { relation: "previous", anchor: "2026-08-19", earliestExpectedDate: "2026-08-18", latestExpectedDate: "2026-08-20" },
+  ] });
+  const dueItem = pcItem({ paycheckProfileId: profile.id, displayName: "Acme Payroll" });
+  const homeWith = (items) => response(withPaycheck(pcSection(items)));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 2, 12) });
+    homeApi.getHome.mockResolvedValue(homeWith([dueItem]));
+    paychecksApi.getCandidates.mockResolvedValue(response(makeCandidateResponse({ candidates: [], dismissedCandidates: [] })));
+    paychecksApi.getPaychecks.mockResolvedValue(response(makePaychecksResponse({ paychecks: [profile] })));
+    paychecksApi.recordReceipt.mockResolvedValue(response({ paycheck: profile, alreadyRecorded: false }));
+    inflowsApi.getAll.mockResolvedValue(response([]));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("reads no paycheck data until Link is used, then opens the form inline", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const link = await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" });
+    expect(paychecksApi.getPaychecks).not.toHaveBeenCalled();
+    await user.click(link);
+    const form = await screen.findByRole("region", { name: "Deposit to link to Acme Payroll" });
+    expect(link).toHaveAttribute("aria-expanded", "true");
+    expect(within(form).getByLabelText("Date")).toHaveValue("2026-09-02");
+    const capture = Array.from(document.querySelectorAll("#home-add-options button"));
+    expect(capture).toHaveLength(2);
+    capture.forEach((button) => expect(button).toBeDisabled());
+  });
+
+  it("moves focus into the link area when Link opens", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    const area = await screen.findByRole("group", { name: "Link a deposit to Acme Payroll" });
+    await vi.waitFor(() => expect(area).toContainElement(document.activeElement));
+  });
+
+  it("disables Link while an expense is being added", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" });
+    await user.click(screen.getByRole("button", { name: "Add expense" }));
+    expect(screen.getByRole("button", { name: "Link a deposit to Acme Payroll" })).toBeDisabled();
+  });
+
+  it("links the deposit, refreshes Home and keeps a status message when the section empties", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    const form = await screen.findByRole("region", { name: "Deposit to link to Acme Payroll" });
+    homeApi.getHome.mockResolvedValue(homeWith([]));
+    await user.click(within(form).getByRole("button", { name: "Add deposit" }));
+    const status = await screen.findByText("Deposit linked.");
+    expect(paychecksApi.recordReceipt).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Link a deposit to Acme Payroll" })).toBeNull();
+    expect(screen.queryByRole("region", { name: /Deposit to link/ })).toBeNull();
+    await vi.waitFor(() => expect(status.parentElement).toHaveFocus());
+  });
+
+  it("cancels back to the row's Link button and refreshes Home", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    const form = await screen.findByRole("region", { name: "Deposit to link to Acme Payroll" });
+    const reads = homeApi.getHome.mock.calls.length;
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() => expect(homeApi.getHome.mock.calls.length).toBe(reads + 1));
+    const link = await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" });
+    expect(link).toHaveAttribute("aria-expanded", "false");
+    await vi.waitFor(() => expect(link).toHaveFocus());
+  });
+
+  it("does not refresh Home while the form is open", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    await screen.findByRole("region", { name: "Deposit to link to Acme Payroll" });
+    expect(homeApi.getHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses Spanish labels", async () => {
+    await i18n.changeLanguage("es");
+    renderPage();
+    expect(await screen.findByRole("button", { name: "Vincular un depósito a Acme Payroll" })).toHaveTextContent("Vincular");
   });
 });

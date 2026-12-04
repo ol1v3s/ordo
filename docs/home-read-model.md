@@ -148,6 +148,8 @@ A separate top-level `paycheckAttention` section sits next to `attention`
 `paycheck_expected` or `paycheck_unrecorded` with profile ID, display name,
 cadence, anchor, earliest/latest expected dates and amount. Clients skip
 unknown kinds; a malformed section makes only this family unavailable.
+The Link action on a row opens the receipt form on Home for that pay date; it
+reads no extra data until used and the endpoint is unchanged.
 
 - A slot is recorded when its `PaycheckOccurrence` links to an owned
   AccountInflow. Unlinked inflows do not count.

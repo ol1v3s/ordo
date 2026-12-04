@@ -11,6 +11,19 @@ enum ReceiptWarning: Equatable, Sendable {
 }
 
 enum ReceiptSlotPicker {
+    /// Today clamped into the slot's expected range, so the picker lands on that slot.
+    static func clampedDate(_ slot: PaycheckSlot, today: CalendarDate) -> CalendarDate {
+        if today < slot.earliest { return slot.earliest }
+        if today > slot.latest { return slot.latest }
+        return today
+    }
+
+    /// The offered slot with this anchor, only when the picker agrees with the clamped date.
+    static func target(_ slots: [PaycheckSlot], anchor: CalendarDate, today: CalendarDate) -> PaycheckSlot? {
+        guard let slot = slots.first(where: { $0.anchor == anchor }) else { return nil }
+        return pick(slots, for: clampedDate(slot, today: today))?.anchor == anchor ? slot : nil
+    }
+
     /// The offered slot a deposit belongs to: the one whose expected range contains the date, else
     /// the nearest anchor (a tie picks the earlier one). No slots gives nil.
     static func pick(_ slots: [PaycheckSlot], for date: CalendarDate) -> PaycheckSlot? {
@@ -39,11 +52,17 @@ struct ReceiptDraft: Equatable, Sendable, CustomStringConvertible, CustomDebugSt
 
     /// Defaults: the schedule's name, its exact fixed amount (never a needs-review amount), the
     /// device's today and the slot that today belongs to.
-    static func initial(for profile: PaycheckProfile, today: CalendarDate) -> ReceiptDraft {
+    /// With `slotAnchor` (from Home), an offered pay date sets the date to today clamped into that
+    /// slot's range; a pay date that is not offered falls back to the defaults.
+    static func initial(for profile: PaycheckProfile, today: CalendarDate, slotAnchor: CalendarDate? = nil) -> ReceiptDraft {
         var amount = ""
         if case .fixed(.exact(let money)) = profile.amount { amount = money.text }
-        return ReceiptDraft(slotAnchor: ReceiptSlotPicker.pick(profile.slots, for: today)?.anchor, descriptionText: profile.name,
-                            amountText: amount, date: today)
+        var date = today
+        if let slotAnchor, let target = ReceiptSlotPicker.target(profile.slots, anchor: slotAnchor, today: today) {
+            date = ReceiptSlotPicker.clampedDate(target, today: today)
+        }
+        return ReceiptDraft(slotAnchor: ReceiptSlotPicker.pick(profile.slots, for: date)?.anchor, descriptionText: profile.name,
+                            amountText: amount, date: date)
     }
 }
 

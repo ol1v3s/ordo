@@ -8,6 +8,8 @@ struct AttentionSection: View {
     var openReviews: () -> Void = {}
     var paycheckAttention: PaycheckAttentionState = .absent
     var openPaychecks: () -> Void = {}
+    var linkEnabled = true
+    var linkPaycheck: (PaycheckAttentionItem) -> Void = { _ in }
 
     var body: some View {
         if HomePresenter.showsAttention(state, paycheckAttention) { section }
@@ -26,8 +28,15 @@ struct AttentionSection: View {
                 EmptyView()
             }
             ForEach(HomePresenter.allRows(state, paycheckAttention)) { row in
-                if case .paycheck = row {
-                    Button { openPaychecks() } label: { rowContent(row) }
+                if case .paycheck(let item) = row {
+                    HStack(alignment: .center, spacing: Theme.Space.s3.points) {
+                        rowContent(row)
+                        Spacer(minLength: 0)
+                        Button { linkPaycheck(item) } label: { Text(verbatim: presenter.l10n.string(.homeAttentionLink)) }
+                            .buttonStyle(OrdoSecondaryButtonStyle(fullWidth: false))
+                            .disabled(!linkEnabled)
+                            .accessibilityLabel(Text(verbatim: presenter.l10n.string(.homeAttentionLinkFor, item.displayName)))
+                    }
                 } else {
                     rowContent(row)
                 }
@@ -81,6 +90,45 @@ struct AttentionSection: View {
         case .budget: "exclamationmark.triangle"
         case .commitment: "info.circle"
         case .paycheck: "calendar"
+        }
+    }
+}
+
+/// Outcome of a Link started on Home: the paychecks notice, an unknown write (Retry / Check) when
+/// the form is closed, or "can't link here" with a way to Paychecks.
+struct HomeLinkStatusSection: View {
+    let paychecks: PaychecksViewModel?
+    @Binding var notice: PaychecksViewModel.Notice?
+    let linkUnavailable: Bool
+    let dismissLinkUnavailable: () -> Void
+    let openPaychecks: () -> Void
+    let l10n: L10n
+
+    private var showsWrite: Bool {
+        guard let paychecks else { return false }
+        return paychecks.writePhase != .idle && !paychecks.isSheetPresented && paychecks.receiptOrigin == .home
+    }
+
+    var body: some View {
+        if notice != nil || linkUnavailable || showsWrite {
+            Section {
+                if let paychecks, showsWrite { PaychecksStatusContent(model: paychecks, l10n: l10n) }
+                if let current = notice {
+                    StatusBanner(tone: PaychecksPresenter.noticeTone(current), systemImage: PaychecksPresenter.noticeIcon(current),
+                                 message: l10n.string(PaychecksPresenter.noticeKey(current))) {
+                        Button { notice = nil } label: { Image(systemName: "xmark") }
+                            .buttonStyle(OrdoIconButtonStyle())
+                            .accessibilityLabel(Text(verbatim: l10n.string(.commonClose)))
+                    }
+                }
+                if linkUnavailable {
+                    InlineStatusView(systemImage: "exclamationmark.triangle", message: l10n.string(.homeAttentionLinkUnavailable), tone: .warning)
+                    Button { dismissLinkUnavailable(); openPaychecks() } label: {
+                        Text(verbatim: l10n.string(.homeAttentionOpenPaychecks))
+                    }
+                }
+            }
+            .themedRows()
         }
     }
 }
