@@ -4,10 +4,12 @@ enum AttentionRow: Equatable, Sendable, Identifiable {
     case budget(BudgetAttentionItem)
     case commitment(CommitmentAttentionItem)
     case paycheck(PaycheckAttentionItem)
+    case commitmentDue(CommitmentDueItem)
 
     var id: String {
         switch self {
         case .paycheck(let item): "paycheck-\(item.id)"
+        case .commitmentDue(let item): "due-\(item.id)"
         case .budget(let item): "budget-\(item.id)"
         case .commitment(let item): "commitment-\(item.id)"
         }
@@ -73,35 +75,42 @@ struct HomePresenter: Sendable {
         return Array(rows.prefix(2))
     }
 
-    /// Paycheck rows first (cap 3), then the existing rows.
-    static func allRows(_ attention: SectionState<AttentionContent>, _ paycheck: PaycheckAttentionState) -> [AttentionRow] {
+    /// Paycheck rows first (cap 3), then due recurring expenses (cap 2), then the existing rows (cap 2).
+    static func allRows(_ attention: SectionState<AttentionContent>, _ paycheck: PaycheckAttentionState,
+                        _ due: CommitmentDueState = .absent) -> [AttentionRow] {
         var rows: [AttentionRow] = []
         if case .malformed = attention { return [] }
         if case .available(let items) = paycheck { rows += items.prefix(3).map(AttentionRow.paycheck) }
+        if case .available(let items) = due { rows += items.prefix(2).map(AttentionRow.commitmentDue) }
         if case .available(let content) = attention { rows += attentionRows(content) }
         return rows
     }
 
     /// Hidden only when every family is available and all are empty. Absent counts as empty.
-    static func showsAttention(_ attention: SectionState<AttentionContent>, _ paycheck: PaycheckAttentionState) -> Bool {
+    static func showsAttention(_ attention: SectionState<AttentionContent>, _ paycheck: PaycheckAttentionState,
+                               _ due: CommitmentDueState = .absent) -> Bool {
         guard case .available(let content) = attention, !content.isPartial else { return true }
         if case .unavailable = paycheck { return true }
-        return !allRows(attention, paycheck).isEmpty
+        if case .unavailable = due { return true }
+        return !allRows(attention, paycheck, due).isEmpty
     }
 
     /// Status line above the rows. When attention failed but paycheck rows can still show, the
     /// partial note replaces the full failure message (web `OverviewPage`).
     enum AttentionNotice: Equatable { case none, partial, unavailable, malformed }
 
-    static func attentionNotice(_ attention: SectionState<AttentionContent>, _ paycheck: PaycheckAttentionState) -> AttentionNotice {
-        let hasPaychecks: Bool
-        if case .available(let items) = paycheck { hasPaychecks = !items.isEmpty } else { hasPaychecks = false }
+    static func attentionNotice(_ attention: SectionState<AttentionContent>, _ paycheck: PaycheckAttentionState,
+                                _ due: CommitmentDueState = .absent) -> AttentionNotice {
+        var hasRows = false
+        if case .available(let items) = paycheck { hasRows = hasRows || !items.isEmpty }
+        if case .available(let items) = due { hasRows = hasRows || !items.isEmpty }
         switch attention {
         case .malformed: return .malformed
-        case .unavailable: return hasPaychecks ? .partial : .unavailable
+        case .unavailable: return hasRows ? .partial : .unavailable
         case .available(let content):
             if content.isPartial { return .partial }
             if case .unavailable = paycheck { return .partial }
+            if case .unavailable = due { return .partial }
             return .none
         }
     }
@@ -111,6 +120,7 @@ struct HomePresenter: Sendable {
         case .paycheck(let item): paycheckSentence(item)
         case .budget(let item): categoryLabel(item.category)
         case .commitment(let item): item.name
+        case .commitmentDue(let item): item.name
         }
     }
 
@@ -125,6 +135,15 @@ struct HomePresenter: Sendable {
     func detail(for row: AttentionRow) -> String {
         switch row {
         case .paycheck(let item): return amountText(item.amount)
+        case .commitmentDue(let item):
+            let amount: String
+            switch item.amount {
+            case .fixed(let value): amount = money.string(value)
+            case .range(let minimum, let maximum):
+                amount = l10n.string(.homeComingUpRangeValue, money.string(minimum), money.string(maximum))
+            }
+            return l10n.string(item.isLate ? .homeAttentionCommitmentLate : .homeAttentionCommitmentDue,
+                               date(item.slotAnchor), amount)
         case .budget(let item):
             let spent = money.string(item.spent), limit = money.string(item.limit)
             switch item.state {
@@ -144,6 +163,12 @@ struct HomePresenter: Sendable {
             }
             return parts.joined(separator: l10n.string(.homeAttentionReasonSeparator))
         }
+    }
+
+    /// "Confirm" for a fixed amount; "Record payment" when the amount is a range and left blank.
+    func confirmTitle(_ item: CommitmentDueItem) -> String {
+        if case .fixed = item.amount { return l10n.string(.homeAttentionConfirm) }
+        return l10n.string(.homeAttentionRecordPayment)
     }
 
     // MARK: Recent activity

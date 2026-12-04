@@ -56,6 +56,8 @@ final class CaptureViewModel {
     private(set) var pending: PendingSave?
     private(set) var notice: Notice?
     private(set) var isSheetPresented = false
+    /// Set when the form was opened from a due recurring expense on Home.
+    private(set) var prefill: CapturePrefill?
     /// True when the uncertain record was found on disk after a relaunch.
     private(set) var isRecovered = false
 
@@ -120,8 +122,45 @@ final class CaptureViewModel {
 
     // MARK: Editing
 
+    /// Opens Add expense prefilled from a due recurring expense. The date is the server's
+    /// evaluation date, never the device's today, so the saved expense lands in the due slot.
+    func beginCommitmentPayment(_ item: CommitmentDueItem) {
+        guard phase == .idle else { return }
+        let normalized = item.prefillCategory.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var draft = CaptureDraft(date: item.prefillDate)
+        draft.description = item.prefillDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        if case .fixed(let money) = item.amount { draft.amountText = money.text }
+        if let choice = CategoryChoice(rawValue: normalized), choice != .custom {
+            draft.category = choice
+        } else {
+            draft.category = .custom
+            draft.customCategory = item.prefillCategory.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        kind = .expense
+        self.draft = draft
+        prefill = CapturePrefill(draft: draft, commitmentName: item.name, amount: item.amount)
+        fieldErrors = []
+        formError = nil
+        notice = nil
+        phase = .editing
+        isSheetPresented = true
+    }
+
+    /// The owner changed the description, category or date, so the row may stay on Home.
+    var prefillEdited: Bool {
+        guard let prefill else { return false }
+        func same(_ lhs: String, _ rhs: String) -> Bool {
+            lhs.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+                == rhs.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+        }
+        func category(_ value: CaptureDraft) -> String { value.category == .custom ? value.customCategory : value.category.rawValue }
+        return !same(draft.description, prefill.draft.description) || draft.date != prefill.draft.date
+            || !same(category(draft), category(prefill.draft))
+    }
+
     func begin(_ newKind: CaptureKind) {
         guard phase == .idle else { return }
+        prefill = nil
         kind = newKind
         draft = CaptureDraft(date: DateFormatting.localCalendarDate(now: now(), timeZone: timeZone))
         fieldErrors = []
@@ -146,6 +185,7 @@ final class CaptureViewModel {
 
     func cancelEditing() {
         guard phase == .editing else { return }
+        prefill = nil
         phase = .idle
         isSheetPresented = false
         fieldErrors = []
@@ -332,6 +372,7 @@ final class CaptureViewModel {
     }
 
     private func resetToIdle() {
+        prefill = nil
         phase = .idle
         pending = nil
         storedRecord = nil

@@ -10,14 +10,16 @@ struct AttentionSection: View {
     var openPaychecks: () -> Void = {}
     var linkEnabled = true
     var linkPaycheck: (PaycheckAttentionItem) -> Void = { _ in }
+    var commitmentDue: CommitmentDueState = .absent
+    var confirmCommitment: (CommitmentDueItem) -> Void = { _ in }
 
     var body: some View {
-        if HomePresenter.showsAttention(state, paycheckAttention) { section }
+        if HomePresenter.showsAttention(state, paycheckAttention, commitmentDue) { section }
     }
 
     private var section: some View {
         Section {
-            switch HomePresenter.attentionNotice(state, paycheckAttention) {
+            switch HomePresenter.attentionNotice(state, paycheckAttention, commitmentDue) {
             case .malformed:
                 InlineStatusView(systemImage: "exclamationmark.triangle", message: presenter.l10n.string(.homeAttentionMalformed), tone: .warning)
             case .unavailable:
@@ -27,7 +29,7 @@ struct AttentionSection: View {
             case .none:
                 EmptyView()
             }
-            ForEach(HomePresenter.allRows(state, paycheckAttention)) { row in
+            ForEach(HomePresenter.allRows(state, paycheckAttention, commitmentDue)) { row in
                 if case .paycheck(let item) = row {
                     HStack(alignment: .center, spacing: Theme.Space.s3.points) {
                         rowContent(row)
@@ -36,6 +38,15 @@ struct AttentionSection: View {
                             .buttonStyle(OrdoSecondaryButtonStyle(fullWidth: false))
                             .disabled(!linkEnabled)
                             .accessibilityLabel(Text(verbatim: presenter.l10n.string(.homeAttentionLinkFor, item.displayName)))
+                    }
+                } else if case .commitmentDue(let item) = row {
+                    HStack(alignment: .center, spacing: Theme.Space.s3.points) {
+                        rowContent(row)
+                        Spacer(minLength: 0)
+                        Button { confirmCommitment(item) } label: { Text(verbatim: presenter.confirmTitle(item)) }
+                            .buttonStyle(OrdoSecondaryButtonStyle(fullWidth: false))
+                            .disabled(!linkEnabled)
+                            .accessibilityLabel(Text(verbatim: presenter.l10n.string(.homeAttentionRecordFor, item.name)))
                     }
                 } else {
                     rowContent(row)
@@ -82,6 +93,7 @@ struct AttentionSection: View {
         case .budget: .warning
         case .commitment: .info
         case .paycheck: .info
+        case .commitmentDue(let item): item.isLate ? .warning : .info
         }
     }
 
@@ -90,6 +102,7 @@ struct AttentionSection: View {
         case .budget: "exclamationmark.triangle"
         case .commitment: "info.circle"
         case .paycheck: "calendar"
+        case .commitmentDue: "repeat"
         }
     }
 }

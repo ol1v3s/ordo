@@ -13550,6 +13550,142 @@
         }
       }
     },
+    "home.attention.commitmentDue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due %1$@ · %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vence el %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "home.attention.commitmentEdited": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You changed the details, so this item may stay in Needs your attention."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiaste los datos, así que este elemento puede seguir en Requiere tu atención."
+          }
+        }
+      }
+    },
+    "home.attention.commitmentImportHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you import bank statements, import this payment instead to avoid a duplicate."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si importas estados de cuenta, importa este gasto en su lugar para evitar un duplicado."
+          }
+        }
+      }
+    },
+    "home.attention.commitmentLate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Late — was due %1$@ · %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrasado: vencía el %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "home.attention.commitmentRange": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected range: %1$@–%2$@. Enter the amount you paid."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rango esperado: %1$@–%2$@. Ingresa el monto que pagaste."
+          }
+        }
+      }
+    },
+    "home.attention.confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar"
+          }
+        }
+      }
+    },
+    "home.attention.recordFor": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record %@ payment"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrar el gasto de %@"
+          }
+        }
+      }
+    },
+    "home.attention.recordPayment": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record payment"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrar gasto"
+          }
+        }
+      }
+    },
     "home.attention.linkUnavailable": {
       "extractionState": "manual",
       "localizations": {

@@ -95,6 +95,31 @@ enum PaycheckAttentionState: Equatable, Sendable {
     case unavailable
 }
 
+/// A recurring expense whose payment is due today (server `commitment_due`). Confirm opens a
+/// prefilled Add expense form; the row leaves on the next Home read once the expense is saved.
+struct CommitmentDueItem: Equatable, Sendable, Identifiable {
+    enum Cadence: String, Sendable { case weekly, monthly, yearly }
+    let commitmentId: String
+    let name: String
+    let cadence: Cadence
+    let slotAnchor: CalendarDate
+    let windowStart: CalendarDate
+    let windowEnd: CalendarDate
+    let isLate: Bool
+    let prefillDate: CalendarDate
+    let prefillDescription: String
+    let prefillCategory: String
+    let amount: UpcomingItem.Amount
+    var id: String { "\(commitmentId)-\(slotAnchor.isoString)" }
+}
+
+/// The optional top-level `commitmentDueAttention` family, read like paycheck attention.
+enum CommitmentDueState: Equatable, Sendable {
+    case absent
+    case available([CommitmentDueItem])
+    case unavailable
+}
+
 struct HomeSnapshot: Equatable, Sendable {
     let currencyCode: String
     let activityThroughDate: CalendarDate
@@ -103,4 +128,5 @@ struct HomeSnapshot: Equatable, Sendable {
     let attention: SectionState<AttentionContent>
     let upcoming: SectionState<UpcomingContent>
     var paycheckAttention: PaycheckAttentionState = .absent
+    var commitmentDue: CommitmentDueState = .absent
 }
