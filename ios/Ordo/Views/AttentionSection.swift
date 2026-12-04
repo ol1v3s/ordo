@@ -33,7 +33,7 @@ struct AttentionSection: View {
                         rowContent(row)
                         Spacer(minLength: 0)
                         Button { linkPaycheck(item) } label: { Text(verbatim: presenter.l10n.string(.homeAttentionLink)) }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(OrdoSecondaryButtonStyle(fullWidth: false))
                             .disabled(!linkEnabled)
                             .accessibilityLabel(Text(verbatim: presenter.l10n.string(.homeAttentionLinkFor, item.displayName)))
                     }

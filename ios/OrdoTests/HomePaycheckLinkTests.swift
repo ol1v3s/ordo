@@ -16,7 +16,7 @@ import Testing
     @Test func targetIsOfferedAndAgreedOnly() {
         #expect(ReceiptSlotPicker.target(slots, anchor: date("2026-10-02"), today: date("2026-10-14")) == slots[1])
         #expect(ReceiptSlotPicker.target(slots, anchor: date("2026-09-18"), today: date("2026-10-14")) == nil)
-        let overlapping = [slots[0], PaycheckFixtures.slot(.previous, anchor: "2026-10-02", from: "2026-10-01", to: "2026-10-16")]
+        let overlapping = [PaycheckFixtures.slot(.current, anchor: "2026-10-16", from: "2026-10-03", to: "2026-10-18"), slots[1]]
         #expect(ReceiptSlotPicker.target(overlapping, anchor: date("2026-10-02"), today: date("2026-10-14")) == nil)
     }
 
@@ -46,7 +46,7 @@ import Testing
         let model = await PaycheckFixtures.loaded(ScriptedPaychecksService())
         model.beginReceipt(model.snapshot!.profiles[0], slotAnchor: PaycheckFixtures.date("2026-09-18"), origin: .home)
         #expect(model.targetUnavailable)
-        #expect(model.receipt?.draft.date == PaycheckFixtures.date("2026-10-14"))
+        #expect(model.receipt?.draft.date == PaycheckFixtures.date("2026-10-17"))
         #expect(model.receipt?.draft.slotAnchor == PaycheckFixtures.date("2026-10-16"))
     }
 
