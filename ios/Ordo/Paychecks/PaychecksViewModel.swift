@@ -507,7 +507,9 @@ final class PaychecksViewModel {
         notice = newNotice
         let fresh = await refresh()
         await refreshOthers()
-        guard generation == started, notice == newNotice else { return }
+        // Home shows a link outcome and clears it at once; that is not a newer notice, so a failed
+        // re-read is still reported.
+        guard generation == started, notice == newNotice || (notice == nil && receiptOrigin == .home) else { return }
         if !fresh { notice = .refreshFailedAfterWrite }
     }
 

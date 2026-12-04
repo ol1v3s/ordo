@@ -130,6 +130,32 @@ describe("HomePaycheckLink", () => {
     expect(onLinked).not.toHaveBeenCalled();
   });
 
+  it("shows the check-again notice and warns when the pay date is no longer offered", async () => {
+    const user = userEvent.setup();
+    paychecksApi.recordReceipt.mockRejectedValueOnce(new Error("response lost"));
+    renderLink();
+    const form = within(await panel());
+    await user.click(form.getByRole("button", { name: "Add deposit" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByText(/may already be linked/)).toBeNull();
+    load([makePaycheck({ receiptSlots: makePaycheck().receiptSlots.filter((slot) => slot.anchor !== "2026-08-10") })]);
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    const notice = await screen.findByText(/Paychecks reloaded/);
+    expect(notice).toHaveAttribute("aria-live", "polite");
+    expect(screen.getByText(/A deposit may already be linked to that pay date/)).toBeInTheDocument();
+  });
+
+  it("does not warn about a linked deposit when nothing changed on re-read", async () => {
+    const user = userEvent.setup();
+    paychecksApi.recordReceipt.mockRejectedValueOnce(new Error("response lost"));
+    renderLink();
+    await user.click(within(await panel()).getByRole("button", { name: "Add deposit" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByText(/Paychecks reloaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/may already be linked/)).toBeNull();
+  });
+
   it("shows Spanish copy", async () => {
     await i18n.changeLanguage("es");
     load([makePaycheck({ receiptSlots: [] })]);

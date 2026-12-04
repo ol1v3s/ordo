@@ -677,6 +677,14 @@ describe("linking a paycheck deposit from Home", () => {
     capture.forEach((button) => expect(button).toBeDisabled());
   });
 
+  it("moves focus into the link area when Link opens", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Link a deposit to Acme Payroll" }));
+    const area = await screen.findByRole("group", { name: "Link a deposit to Acme Payroll" });
+    await vi.waitFor(() => expect(area).toContainElement(document.activeElement));
+  });
+
   it("disables Link while an expense is being added", async () => {
     const user = userEvent.setup();
     renderPage();

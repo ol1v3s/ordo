@@ -189,6 +189,22 @@ private func session(_ access: String, _ refresh: String) -> StubResponse {
         #expect(rig.transport.count("/api/paychecks") == reads)
     }
 
+    @Test func aSecondTapIsRefusedWhileTheFirstIsReading() async throws {
+        let rig = try await PaycheckRig.signedIn()
+        let profile = try #require(try await openProfile(rig))
+        let anchor = try #require(profile.slots.first).anchor
+        let gate = Gate()
+        rig.transport.route("/api/paychecks") { _ in await gate.wait(); return try StubResponse(200, fixture: "paychecks-full") }
+        let reads = rig.transport.count("/api/paychecks")
+        let first = Task { await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor) }
+        #expect(await waitUntil { await MainActor.run { rig.model.isLinkingPaycheck } })
+        await rig.model.linkPaycheck(profileId: profile.id, anchor: anchor)
+        await gate.release()
+        await first.value
+        #expect(rig.transport.count("/api/paychecks") == reads + 1)
+        #expect(!rig.model.isLinkingPaycheck)
+    }
+
     private func openProfile(_ rig: PaycheckRig) async throws -> PaycheckProfile? {
         await rig.model.paychecksModel.loadIfNeeded()
         return rig.model.paychecksModel.snapshot?.profiles.first(where: { $0.canLinkDeposit })

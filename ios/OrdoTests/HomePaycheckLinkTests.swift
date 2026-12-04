@@ -89,4 +89,44 @@ import Testing
         await model.settled()
         #expect(model.receiptOrigin == .paychecks)
     }
+
+    @Test func aFailedReadAfterALinkIsStillReportedWhenHomeClearsTheNotice() async {
+        let gate = Gate()
+        let service = ScriptedPaychecksService()
+        let model = await PaycheckFixtures.loaded(service)
+        model.beginReceipt(model.snapshot!.profiles[0], slotAnchor: PaycheckFixtures.date("2026-10-16"), origin: .home)
+        service.setLoads([{ await gate.wait(); throw APIError.offline }])
+        model.submitReceipt()
+        #expect(await waitUntil { await MainActor.run { model.notice == .receiptRecorded } })
+        model.dismissNotice()
+        await gate.release()
+        await model.settled()
+        #expect(model.notice == .refreshFailedAfterWrite)
+    }
+
+    @Test func aNotActiveRefusalFromHomeRaisesTheNoticeForHome() async {
+        let service = ScriptedPaychecksService(performs: [{ _ in throw APIError.paycheckConflict("paycheck_not_active") }])
+        let model = await PaycheckFixtures.loaded(service)
+        model.beginReceipt(model.snapshot!.profiles[0], slotAnchor: PaycheckFixtures.date("2026-10-16"), origin: .home)
+        model.submitReceipt()
+        await model.settled()
+        #expect(model.receiptOrigin == .home)
+        #expect(model.notice == .error("paycheck_not_active") && model.receipt == nil)
+        model.dismissNotice()
+        #expect(model.notice == nil)
+    }
+}
+
+@Suite struct HomeLinkRowPresentationTests {
+    @Test func linkLabelsAreLocalized() throws {
+        let en = L10n(language: .en), es = L10n(language: .es)
+        #expect(en.string(.homeAttentionLink) == "Link")
+        #expect(es.string(.homeAttentionLink) == "Vincular")
+        let home = try Fixtures.snapshot("home-paycheck-attention")
+        let rows = HomePresenter.allRows(home.attention, home.paycheckAttention)
+        guard case .paycheck(let item) = rows[0] else { Issue.record("expected a paycheck row"); return }
+        #expect(en.string(.homeAttentionLinkFor, item.displayName).contains(item.displayName))
+        #expect(es.string(.homeAttentionLinkFor, item.displayName).contains(item.displayName))
+        #expect(en.string(.homeAttentionLinkFor, item.displayName) != es.string(.homeAttentionLinkFor, item.displayName))
+    }
 }

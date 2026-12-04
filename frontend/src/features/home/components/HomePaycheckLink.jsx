@@ -11,6 +11,7 @@ const STALE_CODES = new Set(["paycheck_not_found", "paycheck_not_active"]);
 // paycheck data on Home, so Home's own load cost is unchanged.
 export default function HomePaycheckLink({ profileId, slotAnchor, name, onLinked, onClose }) {
   const { t } = useTranslation("home");
+  const { t: tp } = useTranslation("paychecks");
   const state = usePaychecks();
   const area = useRef(null);
   const errorRef = useRef(null);
@@ -18,6 +19,12 @@ export default function HomePaycheckLink({ profileId, slotAnchor, name, onLinked
   const busy = Boolean(state.busyKey) || state.loading || state.refreshing;
   const profile = state.paychecks.find((item) => String(item.id) === String(profileId));
   const linkable = profile?.lifecycle === "active" && Array.isArray(profile.receiptSlots) && profile.receiptSlots.length > 0;
+
+  // The pay date was offered when the form opened but a re-read no longer lists it.
+  const offered = useRef(false);
+  const slotOffered = Array.isArray(profile?.receiptSlots) && profile.receiptSlots.some((slot) => slot.anchor === slotAnchor);
+  if (slotOffered) offered.current = true;
+  const mayBeLinked = offered.current && !slotOffered;
 
   useEffect(() => { area.current?.focus(); }, []);
   useEffect(() => { if (state.actionError) errorRef.current?.focus(); }, [state.actionError]);
@@ -28,6 +35,7 @@ export default function HomePaycheckLink({ profileId, slotAnchor, name, onLinked
     else if (STALE_CODES.has(result?.code)) setStale(true);
   }
 
+  const notice = state.notice && <StatusMessage aria-live="polite">{state.notice}</StatusMessage>;
   const openPaychecks = <Link to="/paychecks">{t("attention.openPaychecks")}</Link>;
   const cancel = <button type="button" className="button-ghost" onClick={onClose}>{t("attention.linkCancel")}</button>;
   let body;
@@ -39,12 +47,16 @@ export default function HomePaycheckLink({ profileId, slotAnchor, name, onLinked
       {openPaychecks}{cancel}
     </div></>;
   else if (stale) body = <>
+    {notice}
     {state.actionError && <StatusMessage tone="danger" ref={errorRef} tabIndex={-1}>{state.actionError}</StatusMessage>}
     <div className="inline-actions">{openPaychecks}{cancel}</div></>;
   else if (!linkable) body = <>
+    {notice}
     <StatusMessage tone="warning">{t("attention.linkUnavailable")}</StatusMessage>
     <div className="inline-actions">{openPaychecks}{cancel}</div></>;
   else body = <>
+    {notice}
+    {mayBeLinked && <StatusMessage tone="warning">{tp("receipt.targetMayBeLinked")}</StatusMessage>}
     {state.actionError && <StatusMessage tone="danger" ref={errorRef} tabIndex={-1}>{state.actionError}</StatusMessage>}
     <ReceiptPanel profile={profile} busy={busy} submitDisabled={state.uncertainReceipt} onSubmit={submit}
       onCancel={onClose} targetSlotAnchor={slotAnchor} headingAs="h3" />
