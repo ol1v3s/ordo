@@ -734,3 +734,115 @@ describe("linking a paycheck deposit from Home", () => {
     expect(await screen.findByRole("button", { name: "Vincular un depósito a Acme Payroll" })).toHaveTextContent("Vincular");
   });
 });
+
+describe("recording a due recurring expense from Home", () => {
+  const due = (overrides = {}) => ({
+    kind: "commitment_due", commitmentId: "c375a2a2-3f95-43b0-985e-a9360237b0b7", commitmentName: "Rent",
+    cadence: "monthly", slotAnchor: "2026-09-01", windowStart: "2026-09-01", windowEnd: "2026-09-03", isLate: false,
+    prefillDate: "2026-09-01", prefillDescription: "rent payment", prefillCategory: "bills",
+    expectedAmount: "1200.00", expectedMinimumAmount: null, expectedMaximumAmount: null,
+    ...overrides,
+  });
+  const dueSection = (items, state = "available") => ({
+    availability: { state, reasonCode: state === "available" ? null : "source_unavailable" },
+    evaluatedOn: "2026-09-01", items: state === "available" ? items : null,
+  });
+  const homeWithDue = (commitmentDueAttention, extra = {}) =>
+    response({ ...home([], availableUpcoming(), availableAttention()), commitmentDueAttention, ...extra });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 8, 1, 12) });
+    homeApi.getHome.mockReset();
+    homeApi.getHome.mockResolvedValueOnce(homeWithDue(dueSection([due()])))
+      .mockResolvedValue(homeWithDue(dueSection([])));
+    expensesApi.create.mockReset();
+    expensesApi.create.mockResolvedValue({ data: {} });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("orders paycheck, due, then review rows for at most seven rows", async () => {
+    const pay = ["a", "b", "c"].map((letter, index) => pcItem({
+      paycheckProfileId: `${letter}375a2a2-3f95-43b0-985e-a9360237b0b7`, displayName: `Pay ${index}`,
+    }));
+    const reviews = ["1", "2", "3"].map((digit) => ({
+      kind: "commitment_change_review", commitmentId: `0000000${digit}-3f95-43b0-985e-a9360237b0b7`,
+      commitmentName: `Review ${digit}`, reviews: [{ dimension: "amount", state: "proposed_change" }],
+    }));
+    homeApi.getHome.mockReset();
+    homeApi.getHome.mockResolvedValue(response({
+      ...home([], availableUpcoming(), availableAttention(reviews)),
+      paycheckAttention: pcSection(pay),
+      commitmentDueAttention: dueSection([due(), due({ commitmentId: "d375a2a2-3f95-43b0-985e-a9360237b0b7", commitmentName: "Phone", isLate: true, windowEnd: "2026-08-31", windowStart: "2026-08-28", slotAnchor: "2026-08-28" })]),
+    }));
+    renderPage();
+    const list = await screen.findByRole("list", { name: "Items needing attention" });
+    const titles = within(list).getAllByRole("listitem").map((row) => row.textContent);
+    expect(titles).toHaveLength(7);
+    expect(titles[0]).toContain("Pay 0");
+    expect(titles[3]).toContain("Rent");
+    expect(titles[4]).toContain("Phone");
+    expect(titles[4]).toContain("Late");
+    expect(titles[5]).toContain("Review 1");
+  });
+
+  it("opens a prefilled form, saves an ordinary expense and refreshes only after it closes", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Record Rent payment" }));
+    const area = await screen.findByRole("group", { name: "Record Rent payment" });
+    expect(within(area).getByLabelText("Description")).toHaveValue("rent payment");
+    expect(within(area).getByLabelText("Amount")).toHaveValue("1200.00");
+    expect(within(area).getByLabelText("Date")).toHaveValue("2026-09-01");
+    expect(within(area).getByLabelText("Category")).toHaveValue("bills");
+    Array.from(document.querySelectorAll("#home-add-options button")).forEach((button) => expect(button).toBeDisabled());
+    expect(homeApi.getHome).toHaveBeenCalledTimes(1);
+
+    await user.click(within(area).getByRole("button", { name: "Save expense" }));
+
+    await screen.findByText("Payment recorded.");
+    expect(expensesApi.create).toHaveBeenCalledWith({ description: "rent payment", amount: "1200.00", date: "2026-09-01", category: "bills" });
+    expect(homeApi.getHome).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Record Rent payment" })).not.toBeInTheDocument();
+  });
+
+  it("leaves a range amount blank and shows the range and an edit note", async () => {
+    homeApi.getHome.mockReset();
+    homeApi.getHome.mockResolvedValue(homeWithDue(dueSection([due({
+      prefillCategory: "Utilities", expectedAmount: null, expectedMinimumAmount: "20.00", expectedMaximumAmount: "30.50",
+    })])));
+    const user = userEvent.setup();
+    renderPage();
+    const button = await screen.findByRole("button", { name: "Record Rent payment" });
+    expect(button).toHaveTextContent("Record payment");
+    await user.click(button);
+    const area = await screen.findByRole("group", { name: "Record Rent payment" });
+    expect(within(area).getByLabelText("Amount")).toHaveValue("");
+    expect(within(area).getByText(/Expected range: \$20\.00–\$30\.50/)).toBeInTheDocument();
+    expect(within(area).getByLabelText("Category")).toHaveValue("other");
+    expect(within(area).queryByText(/may stay in Needs your attention/)).not.toBeInTheDocument();
+    await user.type(within(area).getByLabelText("Description"), " extra");
+    expect(within(area).getByText(/may stay in Needs your attention/)).toBeInTheDocument();
+    await user.click(within(area).getByRole("button", { name: "Save expense" }));
+    expect(expensesApi.create).not.toHaveBeenCalled();
+  });
+
+  it("keeps Confirm disabled after an unknown outcome until Home re-reads", async () => {
+    expensesApi.create.mockRejectedValue(new Error("network"));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Record Rent payment" }));
+    const area = await screen.findByRole("group", { name: "Record Rent payment" });
+    await user.click(within(area).getByRole("button", { name: "Save expense" }));
+    await screen.findByText(/couldn’t confirm whether the payment was saved/);
+    expect(screen.getByRole("button", { name: "Record Rent payment" })).toBeDisabled();
+    expect(homeApi.getHome).toHaveBeenCalledTimes(1);
+    expect(expensesApi.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a malformed due section as partial and keeps other rows", async () => {
+    homeApi.getHome.mockReset();
+    homeApi.getHome.mockResolvedValue(homeWithDue(dueSection([due({ prefillDate: "2026-09-02" })])));
+    renderPage();
+    expect(await screen.findByText("We couldn’t check some items. The rest are shown.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record Rent payment" })).not.toBeInTheDocument();
+  });
+});

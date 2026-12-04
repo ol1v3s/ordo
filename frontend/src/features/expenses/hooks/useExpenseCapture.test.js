@@ -35,6 +35,28 @@ describe("expense capture controller", () => {
   beforeEach(() => establishSession("owner-a", "a@example.test"));
   afterEach(() => clearSession());
 
+  it("starts from an optional initial draft and resets to empty after save", async () => {
+    const { result, dependencies } = setup({ initialDraft: { description: "rent", amount: "10.00", date: "2026-09-01", category: "bills" } });
+    expect(result.current.draft).toEqual({ description: "rent", amount: "10.00", date: "2026-09-01", category: "bills", customCategory: "" });
+    await act(async () => { await result.current.submitCreate(); });
+    expect(dependencies.createExpense).toHaveBeenCalledWith({ description: "rent", amount: "10.00", date: "2026-09-01", category: "bills" });
+    expect(result.current.draft.description).toBe("");
+  });
+
+  it("blocks a second save while the first is in flight", async () => {
+    const pending = deferred();
+    const { result, dependencies } = setup({
+      createExpense: vi.fn(() => pending.promise),
+      initialDraft: { description: "rent", amount: "10.00", date: "2026-09-01", category: "bills" },
+    });
+    let first;
+    act(() => { first = result.current.submitCreate(); });
+    expect(result.current.pending).toBe(true);
+    await act(async () => { await result.current.submitCreate(); });
+    expect(dependencies.createExpense).toHaveBeenCalledTimes(1);
+    await act(async () => { pending.resolve({}); await first; });
+  });
+
   it("does not read on mount and submits an exact canonical amount", async () => {
     const { dependencies, result } = setup();
     expect(dependencies.refresh).not.toHaveBeenCalled();

@@ -21,7 +21,13 @@
       "amountPlaceholder": "Amount",
       "descriptionPlaceholder": "Description",
       "categoryPlaceholder": "Choose a category",
-      "categories": { "food": "Food", "transport": "Transport", "bills": "Bills", "entertainment": "Entertainment", "other": "Other" },
+      "categories": {
+        "food": "Food",
+        "transport": "Transport",
+        "bills": "Bills",
+        "entertainment": "Entertainment",
+        "other": "Other"
+      },
       "customCategoryPlaceholder": "Custom category",
       "amountInvalid": "Enter an amount above zero with up to two decimals (maximum 9999999999999999.99).",
       "fieldsRequired": "Complete the required expense fields."
@@ -78,7 +84,16 @@
     "openReviews": "Review recurring expenses",
     "paycheckExpected": "{{name}} expected {{range}}",
     "paycheckUnrecorded": "{{name}} not recorded (expected {{range}}). Record or link the deposit.",
-    "link": "Link", "linkFor": "Link a deposit to {{name}}", "linked": "Deposit linked.", "linkedRefreshFailed": "Deposit linked. Home couldn’t refresh.", "linkUnavailable": "This pay date can’t be linked here. Open paychecks to check it.", "checkAgain": "Check again", "linkLoading": "Loading pay schedule…", "linkCancel": "Cancel", "linkRetry": "Try again", "openPaychecks": "Open paychecks",
+    "link": "Link",
+    "linkFor": "Link a deposit to {{name}}",
+    "linked": "Deposit linked.",
+    "linkedRefreshFailed": "Deposit linked. Home couldn’t refresh.",
+    "linkUnavailable": "This pay date can’t be linked here. Open paychecks to check it.",
+    "checkAgain": "Check again",
+    "linkLoading": "Loading pay schedule…",
+    "linkCancel": "Cancel",
+    "linkRetry": "Try again",
+    "openPaychecks": "Open paychecks",
     "openPaychecksFor": "Open paychecks for {{name}}",
     "openBudgets": "Open budgets",
     "openBudgetForCategory": "Open {{category}} budget",
@@ -94,7 +109,18 @@
       "amount": "Amount change to review",
       "timing": "Timing change to review",
       "missing": "Check if this recurring expense is still active"
-    }
+    },
+    "commitmentDue": "Due {{date}} · {{amount}}",
+    "commitmentLate": "Late — was due {{date}} · {{amount}}",
+    "confirm": "Confirm",
+    "recordPayment": "Record payment",
+    "recordFor": "Record {{name}} payment",
+    "commitmentRange": "Expected range: {{minimum}}–{{maximum}}. Enter the amount you paid.",
+    "commitmentEdited": "You changed the details, so this item may stay in Needs your attention.",
+    "commitmentImportHint": "If you import bank statements, import this payment instead to avoid a duplicate.",
+    "recorded": "Payment recorded.",
+    "recordedRefreshFailed": "Payment recorded. Home couldn’t refresh.",
+    "recordUnknown": "We couldn’t confirm whether the payment was saved. Check Transactions before trying again."
   },
   "comingUp": {
     "heading": "Upcoming paychecks",
