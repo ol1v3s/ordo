@@ -14,7 +14,11 @@ struct MainTabView: View {
             Tab(l10n.string(.navigationDestinationsHome), systemImage: "house", value: AppTab.home) {
                 HomeView(model: model.homeModel, capture: model.captureModel, writeBlocked: model.isWriteInFlight, l10n: l10n,
                          openReviews: { model.openRecurringReviews() },
-                         openPaychecks: { model.openPaychecks() })
+                         openPaychecks: { model.openPaychecks() },
+                         paychecks: model.paychecksModel,
+                         isLinking: model.isLinkingPaycheck, linkUnavailable: model.linkUnavailable,
+                         linkPaycheck: { item in Task { await model.linkPaycheck(profileId: item.profileId, anchor: item.anchorDate) } },
+                         dismissLinkUnavailable: { model.dismissLinkUnavailable() })
             }
             Tab(l10n.string(.navigationDestinationsActivity), systemImage: "list.bullet.rectangle", value: AppTab.activity) {
                 TransactionsView(model: model.transactionsModel, mutation: model.mutationModel, importModel: model.importModel, l10n: l10n)

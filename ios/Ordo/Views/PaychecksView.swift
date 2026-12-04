@@ -34,7 +34,7 @@ struct PaychecksView: View {
                     }
                 }
         }
-        .sheet(isPresented: Binding(get: { model.isSheetPresented }, set: { if !$0 { model.sheetDismissed() } })) {
+        .sheet(isPresented: Binding(get: { model.isSheetPresented && model.receiptOrigin == .paychecks }, set: { if !$0 { model.sheetDismissed() } })) {
             RecordReceiptSheet(model: model, presenter: presenter)
         }
     }
@@ -75,7 +75,7 @@ struct PaychecksView: View {
                 EmptyView()
             }
             if model.isRefreshing && model.listState == .loaded { progressRow(l10n.string(.paychecksPageRefreshing)) }
-            if model.writePhase != .idle && !model.isSheetPresented { PaychecksStatusContent(model: model, l10n: l10n) }
+            if model.writePhase != .idle && !model.isSheetPresented && model.receiptOrigin == .paychecks { PaychecksStatusContent(model: model, l10n: l10n) }
             if let notice = model.notice {
                 StatusBanner(tone: PaychecksPresenter.noticeTone(notice), systemImage: PaychecksPresenter.noticeIcon(notice),
                              message: l10n.string(PaychecksPresenter.noticeKey(notice))) {

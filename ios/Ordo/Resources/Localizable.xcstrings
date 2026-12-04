@@ -13516,6 +13516,91 @@
         }
       }
     },
+    "home.attention.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincular"
+          }
+        }
+      }
+    },
+    "home.attention.linkFor": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link a deposit to %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vincular un depósito a %@"
+          }
+        }
+      }
+    },
+    "home.attention.linkUnavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That pay date can’t be linked here. Open paychecks to check it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esa fecha de nómina no se puede vincular aquí. Abre Nómina para revisarla."
+          }
+        }
+      }
+    },
+    "home.attention.openPaychecks": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open paychecks"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir nóminas"
+          }
+        }
+      }
+    },
+    "paychecks.ios.targetUnavailableNote": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That pay date can’t be linked here. Choose a pay date below."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esa fecha de nómina no se puede vincular aquí. Elige una fecha esperada abajo."
+          }
+        }
+      }
+    },
     "paychecks.ios.staleSlotNote": {
       "extractionState": "manual",
       "localizations": {

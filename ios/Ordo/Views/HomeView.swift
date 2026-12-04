@@ -11,6 +11,13 @@ struct HomeView: View {
     /// Jumps to Plan, Recurring expenses, Changes to review (`AppModel.openRecurringReviews`).
     var openReviews: () -> Void = {}
     var openPaychecks: () -> Void = {}
+    /// Link a due paycheck in place: the receipt form opens over Home.
+    var paychecks: PaychecksViewModel?
+    var isLinking = false
+    var linkUnavailable = false
+    var linkPaycheck: (PaycheckAttentionItem) -> Void = { _ in }
+    var dismissLinkUnavailable: () -> Void = {}
+    @State private var linkNotice: PaychecksViewModel.Notice?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -28,6 +35,17 @@ struct HomeView: View {
                 .sheet(isPresented: Binding(get: { capture.isSheetPresented },
                                             set: { if !$0 { capture.sheetDismissed() } })) {
                     CaptureSheet(model: capture, writeBlocked: writeBlocked, l10n: l10n)
+                }
+                .sheet(isPresented: Binding(get: { paychecks.map { $0.isSheetPresented && $0.receiptOrigin == .home } ?? false },
+                                            set: { if !$0 { paychecks?.sheetDismissed() } })) {
+                    if let paychecks { RecordReceiptSheet(model: paychecks, presenter: PaychecksPresenter(l10n: l10n)) }
+                }
+                .onChange(of: paychecks?.notice) { _, notice in
+                    // A link outcome is shown on Home and cleared so it does not reappear on Paychecks.
+                    guard let paychecks, let notice, paychecks.receiptOrigin == .home else { return }
+                    linkNotice = notice
+                    AccessibilityNotification.Announcement(l10n.string(PaychecksPresenter.noticeKey(notice))).post()
+                    paychecks.dismissNotice()
                 }
                 .onChange(of: capture.notice) { _, notice in
                     if let notice { AccessibilityNotification.Announcement(l10n.string(CapturePresenter.noticeKey(notice))).post() }
@@ -52,8 +70,13 @@ struct HomeView: View {
         case .loaded(let snapshot):
             let presenter = HomePresenter(l10n: l10n, currencyCode: snapshot.currencyCode)
             List {
+                HomeLinkStatusSection(paychecks: paychecks, notice: $linkNotice, linkUnavailable: linkUnavailable,
+                                      dismissLinkUnavailable: dismissLinkUnavailable, openPaychecks: openPaychecks, l10n: l10n)
                 AttentionSection(state: snapshot.attention, presenter: presenter, reviewsEnabled: !writeBlocked, openReviews: openReviews,
-                                 paycheckAttention: snapshot.paycheckAttention, openPaychecks: openPaychecks)
+                                 paycheckAttention: snapshot.paycheckAttention, openPaychecks: openPaychecks,
+                                 linkEnabled: !writeBlocked && !isLinking && !capture.hasPending && !capture.isSheetPresented
+                                     && (paychecks?.writePhase ?? .idle) == .idle,
+                                 linkPaycheck: linkPaycheck)
                 RecentActivitySection(state: snapshot.recentActivity, presenter: presenter)
                 UpcomingSection(state: snapshot.upcoming, presenter: presenter)
             }

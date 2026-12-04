@@ -74,6 +74,11 @@ final class PaychecksViewModel {
     private(set) var notice: Notice?
     private(set) var receipt: ReceiptSession?
     private(set) var isSheetPresented = false
+    /// Which screen opened the receipt form; Home and Paychecks never both present the sheet.
+    enum ReceiptOrigin: Equatable { case paychecks, home }
+    private(set) var receiptOrigin: ReceiptOrigin = .paychecks
+    /// The pay date Home asked for is not one the server offers; the form opens with defaults.
+    private(set) var targetUnavailable = false
     private(set) var depositsState: DepositsState = .idle
     private(set) var endTarget: PaycheckProfile?
     private(set) var removeTarget: RemoveTarget?
@@ -288,12 +293,15 @@ final class PaychecksViewModel {
 
     // MARK: Record a received paycheck
 
-    func beginReceipt(_ profile: PaycheckProfile) {
+    func beginReceipt(_ profile: PaycheckProfile, slotAnchor: CalendarDate? = nil, origin: ReceiptOrigin = .paychecks) {
         guard canWrite, receipt == nil, profile.canLinkDeposit else { return }
         notice = nil
-        receipt = ReceiptSession(profileId: profile.id,
-                                 draft: ReceiptDraft.initial(for: profile, today: DateFormatting.localCalendarDate(now: now(), timeZone: timeZone)),
-                                 rememberedSlot: ReceiptSlotPicker.pick(profile.slots, for: DateFormatting.localCalendarDate(now: now(), timeZone: timeZone)))
+        let today = DateFormatting.localCalendarDate(now: now(), timeZone: timeZone)
+        let draft = ReceiptDraft.initial(for: profile, today: today, slotAnchor: slotAnchor)
+        receiptOrigin = origin
+        targetUnavailable = slotAnchor.map { ReceiptSlotPicker.target(profile.slots, anchor: $0, today: today) == nil } ?? false
+        receipt = ReceiptSession(profileId: profile.id, draft: draft,
+                                 rememberedSlot: ReceiptSlotPicker.pick(profile.slots, for: draft.date))
         depositsState = .idle
         isSheetPresented = true
     }
@@ -373,6 +381,7 @@ final class PaychecksViewModel {
 
     private func start(_ write: PaycheckWrite, isRetry: Bool) {
         frozen = write
+        if case .record = write.operation {} else { receiptOrigin = .paychecks }
         writePhase = .submitting
         retryConflictCode = nil
         if var session = receipt { session.errorCode = nil; receipt = session }
@@ -528,6 +537,7 @@ final class PaychecksViewModel {
     private func closeTask() {
         receipt = nil
         isSheetPresented = false
+        targetUnavailable = false
         endTarget = nil
         removeTarget = nil
         depositsState = .idle
@@ -541,6 +551,7 @@ final class PaychecksViewModel {
         isRefreshing = false
         started = false
         notice = nil
+        receiptOrigin = .paychecks
         expanded = []
         resolveWrite()
         closeTask()
