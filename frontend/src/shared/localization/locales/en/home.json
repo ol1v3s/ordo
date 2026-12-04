@@ -78,7 +78,7 @@
     "openReviews": "Review recurring expenses",
     "paycheckExpected": "{{name}} expected {{range}}",
     "paycheckUnrecorded": "{{name}} not recorded (expected {{range}}). Record or link the deposit.",
-    "openPaychecks": "Open paychecks",
+    "link": "Link", "linkFor": "Link a deposit to {{name}}", "linked": "Deposit linked.", "linkedRefreshFailed": "Deposit linked. Home couldn’t refresh.", "linkUnavailable": "This pay date can’t be linked here. Open paychecks to check it.", "checkAgain": "Check again", "linkLoading": "Loading pay schedule…", "linkCancel": "Cancel", "linkRetry": "Try again", "openPaychecks": "Open paychecks",
     "openPaychecksFor": "Open paychecks for {{name}}",
     "openBudgets": "Open budgets",
     "openBudgetForCategory": "Open {{category}} budget",

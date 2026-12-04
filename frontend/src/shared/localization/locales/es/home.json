@@ -78,7 +78,7 @@
     "openReviews": "Revisar gastos recurrentes",
     "paycheckExpected": "{{name}} esperado {{range}}",
     "paycheckUnrecorded": "{{name}} sin registrar (esperado {{range}}). Registra o vincula el depósito.",
-    "openPaychecks": "Abrir nóminas",
+    "link": "Vincular", "linkFor": "Vincular un depósito a {{name}}", "linked": "Depósito vinculado.", "linkedRefreshFailed": "Depósito vinculado. Inicio no pudo actualizarse.", "linkUnavailable": "Esta fecha de nómina no se puede vincular aquí. Abre Nómina para revisarla.", "checkAgain": "Comprobar de nuevo", "linkLoading": "Cargando calendario de nómina…", "linkCancel": "Cancelar", "linkRetry": "Intentar de nuevo", "openPaychecks": "Abrir nóminas",
     "openPaychecksFor": "Abrir nóminas de {{name}}",
     "openBudgets": "Abrir presupuestos",
     "openBudgetForCategory": "Abrir el presupuesto de {{category}}",

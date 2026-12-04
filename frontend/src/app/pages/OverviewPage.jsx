@@ -7,6 +7,7 @@ import { expensesApi } from "../../features/expenses/api/expensesApi";
 import { inflowsApi } from "../../features/inflows/api/inflowsApi";
 import { useExpenseCapture } from "../../features/expenses/hooks/useExpenseCapture";
 import { useInflowCapture } from "../../features/inflows/hooks/useInflowCapture";
+import HomePaycheckLink from "../../features/home/components/HomePaycheckLink";
 import ExpenseForm from "../../features/expenses/components/ExpenseForm";
 import InflowForm from "../../features/inflows/components/InflowForm";
 import StatusMessage from "../../shared/ui/StatusMessage";
@@ -34,6 +35,10 @@ export default function OverviewPage() {
   const recovery = useCaptureRecovery();
   const [active, setActive] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [linkTarget, setLinkTarget] = useState(null);
+  const [linkStatus, setLinkStatus] = useState(null);
+  const linkStatusRef = useRef(null);
+  const attentionHeading = useRef(null);
   const expenseButton = useRef(null);
   const cashInButton = useRef(null);
   const recoveryLink = useRef(null);
@@ -51,7 +56,7 @@ export default function OverviewPage() {
     },
     refresh: data.refresh,
     readUnavailable: false,
-    isExternallyBlocked: () => active === "cashIn" || Boolean(recovery.source),
+    isExternallyBlocked: () => active === "cashIn" || Boolean(linkTarget) || Boolean(recovery.source),
     onUnknown: () => recovery.mark("expense"),
   });
   const cashIn = useInflowCapture({
@@ -61,11 +66,11 @@ export default function OverviewPage() {
       return refreshAfterWrite();
     },
     refresh: data.refresh,
-    isExternallyBlocked: () => active === "expense" || Boolean(recovery.source),
+    isExternallyBlocked: () => active === "expense" || Boolean(linkTarget) || Boolean(recovery.source),
     onUnknown: () => recovery.mark("account_inflow"),
   });
-  const startExpense = () => { if (canStart) { setFeedback(null); setActive("expense"); expense.openCreate(expenseButton.current); } };
-  const startCashIn = () => { if (canStart) { setFeedback(null); setActive("cashIn"); cashIn.openTask("create", null, cashInButton.current); } };
+  const startExpense = () => { if (canStart) { setFeedback(null); setLinkStatus(null); setActive("expense"); expense.openCreate(expenseButton.current); } };
+  const startCashIn = () => { if (canStart) { setFeedback(null); setLinkStatus(null); setActive("cashIn"); cashIn.openTask("create", null, cashInButton.current); } };
   const closeExpense = () => { expense.closeCreate(); setActive(null); };
   const closeCashIn = () => { cashIn.cancelTask(); setActive(null); };
   const onExpenseSubmit = async () => {
@@ -86,7 +91,30 @@ export default function OverviewPage() {
     const frame = window.requestAnimationFrame(() => recoveryLink.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [recovery.source]);
-  const canStart = !active && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
+  const canStart = !active && !linkTarget && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
+  const canLink = !active && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
+  const linkKey = (item) => `${item.paycheckProfileId}-${item.anchorDate}`;
+  function startLink(item) {
+    if (!canLink || linkTarget) return;
+    setFeedback(null);
+    setLinkStatus(null);
+    setLinkTarget({ profileId: item.paycheckProfileId, anchorDate: item.anchorDate, key: linkKey(item) });
+  }
+  async function closeLink(linked) {
+    const target = linkTarget;
+    setLinkTarget(null);
+    const result = await refreshAfterWrite();
+    if (result.stale) return;
+    if (linked) {
+      setLinkStatus({ key: result.refreshFailed ? "attention.linkedRefreshFailed" : "attention.linked" });
+      window.requestAnimationFrame(() => linkStatusRef.current?.focus());
+    } else {
+      window.requestAnimationFrame(() => {
+        const button = Array.from(document.querySelectorAll("[data-link-key]")).find((node) => node.dataset.linkKey === target?.key);
+        (button ?? attentionHeading.current)?.focus();
+      });
+    }
+  }
   async function refreshHome() {
     let refreshed = false;
     if (expense.recoveryRequired) { await expense.refreshRecovery(); refreshed = true; }
@@ -162,6 +190,7 @@ export default function OverviewPage() {
           onCancel={closeCashIn} pending={cashIn.pending} disabled={Boolean(recovery.source)} fieldErrors={Object.fromEntries(Object.entries(cashIn.fieldErrors).map(([field, code]) => [field, t(`capture.cashIn.${code}`)]))}
           copy={{ ...t("capture.cashIn", { returnObjects: true }) }} />}
       </div>
+      {linkStatus && <div ref={linkStatusRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage>{t(linkStatus.key)}</StatusMessage></div>}
       {feedback && <div ref={feedback.source === "expense" ? expense.feedbackRef : cashIn.feedbackRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage tone={feedback.tone}>{feedback.refreshFailed
         ? t(feedback.source === "expense" ? "capture.feedback.expenseSavedRefreshFailed" : "capture.feedback.cashInSavedRefreshFailed")
           : t(feedback.outcome === "unknown" ? "capture.feedback.unknown" : feedback.outcome === "refreshed" ? "capture.feedback.refreshed"
@@ -176,7 +205,7 @@ export default function OverviewPage() {
       {data.loading && <StatusMessage>{t("activity.loading")}</StatusMessage>}
     </section>
     {attentionState !== "empty" && <section className="home-attention" aria-labelledby="home-attention-heading" aria-busy={attentionState === "loading"}>
-      <SectionHeader id="home-attention-heading" title={t("attention.heading")}
+      <SectionHeader id="home-attention-heading" headingRef={attentionHeading} focusable title={t("attention.heading")}
         action={["available", "partial"].includes(attentionState) && commitmentItems.length > 0
           ? <Link to="/commitments#changes-review-heading">{commitmentItems.length > visibleCommitmentCount
             ? t("attention.viewAll", { count: reviewCount }) : t("attention.openReviews")}</Link> : null} />
@@ -189,9 +218,12 @@ export default function OverviewPage() {
           return <ListRow key={`${item.kind}-${item.paycheckProfileId}-${item.anchorDate}`} title={item.displayName}
             meta={t(item.kind === "paycheck_expected" ? "attention.paycheckExpected" : "attention.paycheckUnrecorded",
               { name: item.displayName, range })}
-            actions={<Link to="/paychecks" aria-label={t("attention.openPaychecksFor", { name: item.displayName })}>
-              {t("attention.openPaychecks")}
-            </Link>} />;
+            actions={<button type="button" className="button-ghost" data-link-key={linkKey(item)}
+              aria-expanded={linkTarget?.key === linkKey(item)} aria-label={t("attention.linkFor", { name: item.displayName })}
+              disabled={!canLink || Boolean(linkTarget)} onClick={() => startLink(item)}>{t("attention.link")}</button>}>
+            {linkTarget?.key === linkKey(item) && <HomePaycheckLink profileId={item.paycheckProfileId} slotAnchor={item.anchorDate}
+              name={item.displayName} onLinked={() => closeLink(true)} onClose={() => closeLink(false)} />}
+          </ListRow>;
         })}
         {visibleAttention.map(({ type, item }) => {
           if (type === "budget") {

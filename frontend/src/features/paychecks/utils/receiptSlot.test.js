@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickReceiptSlot } from "./receiptSlot";
+import { dateForReceiptSlot, pickReceiptSlot, targetReceiptSlot } from "./receiptSlot";
 
 const current = { anchor: "2026-09-10", relation: "current", earliestExpectedDate: "2026-09-07", latestExpectedDate: "2026-09-12" };
 const previous = { anchor: "2026-08-10", relation: "previous", earliestExpectedDate: "2026-08-07", latestExpectedDate: "2026-08-12" };
@@ -26,5 +26,28 @@ describe("pickReceiptSlot", () => {
   });
   it("keeps the first slot when the date is unusable", () => {
     expect(pickReceiptSlot(slots, "")).toBe(current);
+  });
+});
+
+describe("dateForReceiptSlot", () => {
+  it("clamps today into the slot range", () => {
+    expect(dateForReceiptSlot(current, "2026-09-01")).toBe("2026-09-07");
+    expect(dateForReceiptSlot(current, "2026-09-09")).toBe("2026-09-09");
+    expect(dateForReceiptSlot(current, "2026-09-20")).toBe("2026-09-12");
+  });
+});
+
+describe("targetReceiptSlot", () => {
+  it("returns an offered slot the picker agrees with", () => {
+    expect(targetReceiptSlot(slots, "2026-08-10", "2026-09-10")).toBe(previous);
+    expect(targetReceiptSlot(slots, "2026-09-10", "2026-09-10")).toBe(current);
+  });
+  it("returns null when the anchor is not offered or there are no slots", () => {
+    expect(targetReceiptSlot(slots, "2026-07-10", "2026-09-10")).toBeNull();
+    expect(targetReceiptSlot(undefined, "2026-09-10", "2026-09-10")).toBeNull();
+  });
+  it("returns null when the picker would choose another slot", () => {
+    const overlapping = { ...previous, latestExpectedDate: "2026-09-12" };
+    expect(targetReceiptSlot([current, overlapping], "2026-08-10", "2026-09-10")).toBeNull();
   });
 });

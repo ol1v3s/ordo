@@ -151,7 +151,7 @@
     "sourceExisting": "Usar un depósito guardado",
     "search": "Buscar depósitos",
     "loadError": "No pudimos cargar tus depósitos. Cancela e inténtalo de nuevo.",
-    "chooseLegend": "Elegir un depósito",
+    "targetUnavailable": "Esa fecha de nómina no se puede vincular aquí. Elige una fecha esperada abajo.", "chooseLegend": "Elegir un depósito",
     "noMatches": "Ningún depósito guardado coincide.",
     "link": "Vincular este depósito",
     "cancel": "Cancelar",
