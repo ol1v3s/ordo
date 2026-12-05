@@ -1,4 +1,4 @@
-import { lazy, Suspense, useSyncExternalStore } from "react";
+import { Suspense, useSyncExternalStore } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { getSessionSnapshot, subscribeToSession } from "../shared/auth/session";
 import { getBootStatus, signOut, subscribeToBootRefresh } from "../shared/auth/webSession";
@@ -9,19 +9,20 @@ import AppShell from "./AppShell";
 import BootScreen from "./BootScreen";
 import ProtectedRoute from "./ProtectedRoute";
 import PlanLayout from "./PlanLayout";
+import { lazyPage } from "./pageLoaders";
 
-const TransactionsPage = lazy(() => import("../features/transactions/pages/TransactionsPage"));
-const BudgetsPage = lazy(() => import("../features/budgetLimits/pages/BudgetsPage"));
-const AnalyticsPage = lazy(() => import("../features/analytics/pages/AnalyticsPage"));
-const CommitmentsPage = lazy(() => import("../features/commitments/pages/CommitmentsPage"));
-const PaychecksPage = lazy(() => import("../features/paychecks/pages/PaychecksPage"));
-const ConfirmEmailPage = lazy(() => import("../features/auth/components/ConfirmEmailPage"));
-const ForgotPasswordPage = lazy(() => import("../features/auth/components/ForgotPasswordPage"));
-const ResetPasswordPage = lazy(() => import("../features/auth/components/ResetPasswordPage"));
-const OverviewPage = lazy(() => import("./pages/OverviewPage"));
-const InvestingPage = lazy(() => import("./pages/InvestingPage"));
-const SettingsPage = lazy(() => import("./pages/SettingsPage"));
-const MorePage = lazy(() => import("./pages/MorePage"));
+const TransactionsPage = lazyPage("transactions");
+const BudgetsPage = lazyPage("budgets");
+const AnalyticsPage = lazyPage("analytics");
+const CommitmentsPage = lazyPage("commitments");
+const PaychecksPage = lazyPage("paychecks");
+const ConfirmEmailPage = lazyPage("confirmEmail");
+const ForgotPasswordPage = lazyPage("forgotPassword");
+const ResetPasswordPage = lazyPage("resetPassword");
+const OverviewPage = lazyPage("overview");
+const InvestingPage = lazyPage("investing");
+const SettingsPage = lazyPage("settings");
+const MorePage = lazyPage("more");
 
 export default function App() {
   const session = useSyncExternalStore(subscribeToSession, getSessionSnapshot);

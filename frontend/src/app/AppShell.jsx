@@ -2,6 +2,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import AccountMenu from "./AccountMenu";
+import { schedulePagePrefetch } from "./pageLoaders";
 import { getPageLabelKey, getPrimaryDestination, normalizePath, PRIMARY_DESTINATIONS } from "./navigation";
 
 function PrimaryLink({ destination, current }) {
@@ -28,6 +29,11 @@ export default function AppShell({ email, onLogout }) {
   const primaryDestination = getPrimaryDestination(pathname);
   const currentPageKey = getPageLabelKey(pathname);
   const currentPage = currentPageKey ? tNavigation(currentPageKey) : tNavigation("workspace");
+
+  // The shell only mounts when signed in.
+  useEffect(() => {
+    schedulePagePrefetch();
+  }, []);
 
   useEffect(() => {
     mainRef.current?.focus({ preventScroll: true });

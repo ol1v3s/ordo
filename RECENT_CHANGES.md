@@ -28,7 +28,7 @@ the permanent, complete archive.
 
 [Issue #366](https://github.com/OL1V3S/ordo/issues/366)
 
-- Each web page's code loads only when it opens, so the first download is smaller. Charts load with Analytics.
+- Each web page's code loads only when it opens, so the first download is smaller. Charts load with Analytics. Once the app is idle after sign-in, the other page files load in the background so the first visit is not slower.
 - A page you already visited shows its data at once, then refreshes in the background. Every write clears the cache; it lives in memory only, for 5 minutes. An edit made in another tab shows up here after the background refresh. No API, auth or hosting change.
 
 ### 2026-11-04 — Reports: daily spending pace and category trend

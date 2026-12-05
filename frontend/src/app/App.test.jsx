@@ -11,6 +11,7 @@ import { ThemeProvider } from '../shared/theme/ThemeProvider'
 import client from '../shared/api/client'
 import { clearSession, establishSession, getAccessToken } from '../shared/auth/session'
 import { authApi } from '../shared/api/authApi'
+import { resetPagePrefetchForTests } from './pageLoaders'
 
 vi.mock('../features/transactions/pages/TransactionsPage', () => ({
   default: function TransactionsWorkspace() {
@@ -109,6 +110,20 @@ describe('application routes and shell', () => {
     renderAt('/')
     expect(screen.getByRole('heading', { name: 'Authentication content' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Primary navigation' })).not.toBeInTheDocument()
+  })
+
+  it('prefetches page files after sign-in, not while signed out', async () => {
+    const idle = vi.fn()
+    vi.stubGlobal('requestIdleCallback', idle)
+    resetPagePrefetchForTests()
+    const signedOut = renderAt('/')
+    await screen.findByRole('heading', { name: 'Authentication content' })
+    expect(idle).not.toHaveBeenCalled()
+    signedOut.unmount()
+    setToken('jwt-value')
+    renderAt('/overview')
+    await screen.findByRole('heading', { name: 'Welcome back' })
+    expect(idle).toHaveBeenCalledTimes(1)
   })
 
   it('redirects an authenticated root visit to overview', async () => {
