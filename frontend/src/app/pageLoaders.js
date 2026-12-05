@@ -48,6 +48,7 @@ const SIGNED_IN_PAGES = [
   "more",
 ];
 
+const PREFETCH_DELAY_MS = 1500;
 let prefetchScheduled = false;
 
 export function resetPagePrefetchForTests() {
@@ -55,7 +56,7 @@ export function resetPagePrefetchForTests() {
   for (const name of Object.keys(loaded)) delete loaded[name];
 }
 
-// Once per page load, when the browser is idle, fetch the signed-in page files so the
+// Once per page load, after the load event plus a short delay and then browser idle, fetch the signed-in page files so the
 // first visit does not wait on the network. Auth pages are not fetched. Errors are
 // swallowed: a real navigation hits the same import and reaches the error boundary.
 export function schedulePagePrefetch(loaders = pageLoaders) {
@@ -70,6 +71,12 @@ export function schedulePagePrefetch(loaders = pageLoaders) {
       }
     }
   };
-  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run);
-  else window.setTimeout(run, 200);
+  const whenIdle = () => {
+    if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(run);
+    else window.setTimeout(run, 200);
+  };
+  // Stay out of the first load's way: wait for the window load event, then a short delay.
+  const afterLoad = () => window.setTimeout(whenIdle, PREFETCH_DELAY_MS);
+  if (document.readyState === "complete") afterLoad();
+  else window.addEventListener("load", afterLoad, { once: true });
 }

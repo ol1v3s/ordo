@@ -118,11 +118,13 @@ describe('application routes and shell', () => {
     resetPagePrefetchForTests()
     const signedOut = renderAt('/')
     await screen.findByRole('heading', { name: 'Authentication content' })
+    await new Promise((r) => setTimeout(r, 1600))
     expect(idle).not.toHaveBeenCalled()
     signedOut.unmount()
     setToken('jwt-value')
     renderAt('/overview')
     await screen.findByRole('heading', { name: 'Welcome back' })
+    await new Promise((r) => setTimeout(r, 1600))
     expect(idle).toHaveBeenCalledTimes(1)
   })
 
