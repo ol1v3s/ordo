@@ -258,9 +258,15 @@ public class BudgetContext : IdentityDbContext<ApplicationUser>, IDataProtection
 
         modelBuilder.Entity<CommitmentOccurrence>(occurrence =>
         {
-            occurrence.ToTable(table => table.HasCheckConstraint(
-                "CK_CommitmentOccurrence_Kind",
-                "\"Kind\" = 'ConfirmationEvidence'"));
+            occurrence.ToTable(table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_CommitmentOccurrence_Kind",
+                    "\"Kind\" IN ('ConfirmationEvidence', 'RecordedPayment')");
+                table.HasCheckConstraint(
+                    "CK_CommitmentOccurrence_Slot",
+                    "(\"Kind\" = 'ConfirmationEvidence' AND \"SlotAnchor\" IS NULL) OR (\"Kind\" = 'RecordedPayment' AND \"SlotAnchor\" IS NOT NULL)");
+            });
             occurrence.HasKey(value => new { value.CommitmentId, value.ExpenseId });
             occurrence.Property(value => value.Kind).HasConversion<string>().HasMaxLength(30);
             occurrence.HasOne(value => value.Commitment).WithMany(value => value.Occurrences)
@@ -268,6 +274,10 @@ public class BudgetContext : IdentityDbContext<ApplicationUser>, IDataProtection
             occurrence.HasOne(value => value.Expense).WithMany()
                 .HasForeignKey(value => value.ExpenseId).OnDelete(DeleteBehavior.Cascade);
             occurrence.HasIndex(value => value.ExpenseId).IsUnique();
+            occurrence.HasIndex(value => new { value.CommitmentId, value.SlotAnchor })
+                .IsUnique()
+                .HasDatabaseName("UX_CommitmentOccurrences_Commitment_Slot")
+                .HasFilter("\"SlotAnchor\" IS NOT NULL");
         });
 
         modelBuilder.Entity<CommitmentCandidateDismissal>(dismissal =>
