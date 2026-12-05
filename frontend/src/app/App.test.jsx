@@ -505,9 +505,9 @@ describe('application routes and shell', () => {
     ['/confirm-email?userId=user-123&token=value', 'Confirmation content'],
     ['/forgot-password', 'Forgot password content'],
     ['/reset-password?email=person%40example.com&token=value', 'Reset password content'],
-  ])('keeps public recovery route %s outside the shell', (path, heading) => {
+  ])('keeps public recovery route %s outside the shell', async (path, heading) => {
     renderAt(path)
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Primary navigation' })).not.toBeInTheDocument()
   })
 

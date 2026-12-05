@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import AccountMenu from "./AccountMenu";
@@ -76,7 +76,9 @@ export default function AppShell({ email, onLogout }) {
           </div>
         </header>
         <main className="app-content" id="main-content" tabIndex={-1} ref={mainRef}>
-          <Outlet />
+          <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

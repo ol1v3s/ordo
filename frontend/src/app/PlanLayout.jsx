@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { normalizePath, PLAN_DEFAULT_PATH, PLAN_DESTINATIONS } from "./navigation";
@@ -35,7 +36,9 @@ export default function PlanLayout() {
   return (
     <>
       <PlanSwitcher />
-      <Outlet />
+      <Suspense fallback={null}>
+        <Outlet />
+      </Suspense>
     </>
   );
 }

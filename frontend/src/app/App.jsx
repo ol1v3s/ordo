@@ -1,26 +1,27 @@
-import { useSyncExternalStore } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { getSessionSnapshot, subscribeToSession } from "../shared/auth/session";
 import { getBootStatus, signOut, subscribeToBootRefresh } from "../shared/auth/webSession";
 
-import TransactionsPage from "../features/transactions/pages/TransactionsPage";
-import BudgetsPage from "../features/budgetLimits/pages/BudgetsPage";
-import AnalyticsPage from "../features/analytics/pages/AnalyticsPage";
-import CommitmentsPage from "../features/commitments/pages/CommitmentsPage";
-import PaychecksPage from "../features/paychecks/pages/PaychecksPage";
 import AuthPage from "../features/auth/components/AuthPage";
-import ConfirmEmailPage from "../features/auth/components/ConfirmEmailPage";
-import ForgotPasswordPage from "../features/auth/components/ForgotPasswordPage";
-import ResetPasswordPage from "../features/auth/components/ResetPasswordPage";
 import RequestReferenceNotice from "../shared/ui/RequestReferenceNotice";
 import AppShell from "./AppShell";
 import BootScreen from "./BootScreen";
 import ProtectedRoute from "./ProtectedRoute";
-import OverviewPage from "./pages/OverviewPage";
-import InvestingPage from "./pages/InvestingPage";
-import SettingsPage from "./pages/SettingsPage";
 import PlanLayout from "./PlanLayout";
-import MorePage from "./pages/MorePage";
+
+const TransactionsPage = lazy(() => import("../features/transactions/pages/TransactionsPage"));
+const BudgetsPage = lazy(() => import("../features/budgetLimits/pages/BudgetsPage"));
+const AnalyticsPage = lazy(() => import("../features/analytics/pages/AnalyticsPage"));
+const CommitmentsPage = lazy(() => import("../features/commitments/pages/CommitmentsPage"));
+const PaychecksPage = lazy(() => import("../features/paychecks/pages/PaychecksPage"));
+const ConfirmEmailPage = lazy(() => import("../features/auth/components/ConfirmEmailPage"));
+const ForgotPasswordPage = lazy(() => import("../features/auth/components/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("../features/auth/components/ResetPasswordPage"));
+const OverviewPage = lazy(() => import("./pages/OverviewPage"));
+const InvestingPage = lazy(() => import("./pages/InvestingPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const MorePage = lazy(() => import("./pages/MorePage"));
 
 export default function App() {
   const session = useSyncExternalStore(subscribeToSession, getSessionSnapshot);
@@ -47,9 +48,9 @@ export default function App() {
           }
         />
 
-        <Route path="/confirm-email" element={<ConfirmEmailPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/confirm-email" element={<Suspense fallback={null}><ConfirmEmailPage /></Suspense>} />
+        <Route path="/forgot-password" element={<Suspense fallback={null}><ForgotPasswordPage /></Suspense>} />
+        <Route path="/reset-password" element={<Suspense fallback={null}><ResetPasswordPage /></Suspense>} />
 
         <Route element={<ProtectedRoute key={session.generation} isAuthenticated={isLoggedIn} isPending={awaitingSession} pendingElement={loadingView} />}>
           <Route element={<AppShell email={session.email} onLogout={signOut} />}>
