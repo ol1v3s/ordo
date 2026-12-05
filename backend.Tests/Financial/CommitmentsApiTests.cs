@@ -288,6 +288,44 @@ public sealed class CommitmentsApiTests
     }
 
     [Fact]
+    public async Task Recorded_payment_rows_are_excluded_from_evidence_and_change_nothing_in_change_reads()
+    {
+        var clock = new FixedCommitmentTimeProvider(new DateTimeOffset(2026, 8, 29, 12, 0, 0, TimeSpan.Zero));
+        await using var app = new ClockedCommitmentFinancialApiTestApplication(clock);
+        using var owner = await app.CreateAuthenticatedUserAsync("recorded-payment-inert@example.com");
+        var confirmation = new[]
+        {
+            await app.SeedExpenseAsync(owner.Id, "membership", 10m, new DateOnly(2026, 6, 10), "bills"),
+            await app.SeedExpenseAsync(owner.Id, "membership", 10m, new DateOnly(2026, 7, 10), "bills")
+        };
+        var commitmentId = await SeedCommitmentAsync(app, owner.Id, confirmation);
+        var payment = await app.SeedExpenseAsync(owner.Id, "BANK TEXT 123", 10m, new DateOnly(2026, 8, 10), "misc");
+        var beforeChanges = (await owner.Client.GetFromJsonAsync<JsonElement>("/api/commitment-changes")).ToString();
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+            context.CommitmentOccurrences.Add(new CommitmentOccurrence
+            {
+                CommitmentId = commitmentId,
+                ExpenseId = payment.Id,
+                Kind = CommitmentOccurrenceKind.RecordedPayment,
+                SlotAnchor = new DateOnly(2026, 8, 10),
+                LinkedAt = new DateTime(2026, 8, 29, 0, 0, 0, DateTimeKind.Utc)
+            });
+            await context.SaveChangesAsync();
+        }
+
+        var commitment = Assert.Single((await owner.Client.GetFromJsonAsync<JsonElement>("/api/commitments"))
+            .EnumerateArray());
+        var evidenceIds = commitment.GetProperty("evidence").EnumerateArray()
+            .Select(value => value.GetProperty("expenseId").GetInt32()).ToArray();
+        Assert.Equal(confirmation.Select(value => value.Id), evidenceIds);
+        Assert.Equal(beforeChanges,
+            (await owner.Client.GetFromJsonAsync<JsonElement>("/api/commitment-changes")).ToString());
+    }
+
+    [Fact]
     public async Task Change_read_without_active_commitments_returns_dated_empty_collection()
     {
         var clock = new FixedCommitmentTimeProvider(new DateTimeOffset(2026, 8, 29, 12, 0, 0, TimeSpan.Zero));

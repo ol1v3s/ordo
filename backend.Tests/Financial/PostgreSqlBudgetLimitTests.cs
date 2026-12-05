@@ -16,6 +16,7 @@ namespace BudgetPlanner.Tests.Financial;
 public sealed class PostgreSqlBudgetLimitTests
 {
     private const string PreviousMigration = "20261017020810_AddCreateRequestReceipts";
+    private const string TargetMigration = "20261103150620_AddBudgetLimitUniqueness";
     private static readonly DateTime August = new(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc);
 
     [PostgreSqlFact]
@@ -99,7 +100,7 @@ public sealed class PostgreSqlBudgetLimitTests
     {
         await using var app = new PostgreSqlFinancialApiTestApplication();
         using var owner = await app.CreateAuthenticatedUserAsync($"pg-guard-{name}@example.com");
-        var target = app.GetDefinedMigrations().Last();
+        var target = TargetMigration;
         await using var scope = app.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
         var migrator = context.GetService<IMigrator>();
@@ -124,7 +125,7 @@ public sealed class PostgreSqlBudgetLimitTests
     {
         await using var app = new PostgreSqlFinancialApiTestApplication();
         using var owner = await app.CreateAuthenticatedUserAsync("pg-guard-duplicate@example.com");
-        var target = app.GetDefinedMigrations().Last();
+        var target = TargetMigration;
         await using var scope = app.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
         var migrator = context.GetService<IMigrator>();
@@ -146,7 +147,7 @@ public sealed class PostgreSqlBudgetLimitTests
     {
         await using var app = new PostgreSqlFinancialApiTestApplication();
         using var owner = await app.CreateAuthenticatedUserAsync($"pg-guard-month-{passes}-{monthYear.Length}-{monthYear[8..10]}@example.com");
-        var target = app.GetDefinedMigrations().Last();
+        var target = TargetMigration;
         await using var scope = app.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
         var migrator = context.GetService<IMigrator>();

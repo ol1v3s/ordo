@@ -705,6 +705,65 @@ public sealed class CommitmentChangeDetectorTests
         Assert.Equal(DetectGoldenSha256, hash);
     }
 
+    [Fact]
+    public void Recorded_payment_rows_are_inert_for_detection_due_slots_and_the_golden_hash()
+    {
+        var withoutPayments = new System.Text.StringBuilder();
+        var withPayments = new System.Text.StringBuilder();
+        foreach (var (name, commitments, expenses, today) in GoldenScenarios())
+        {
+            var differentDescription = Expense(9000, today, 10m, "bank text differs", "misc");
+            Expense[] all = [.. expenses, differentDescription];
+            AppendScenario(withoutPayments, name, commitments, all, today);
+            var linked = commitments.SelectMany(value => value.Occurrences)
+                .Select(value => value.ExpenseId).ToHashSet();
+            foreach (var commitment in commitments)
+            foreach (var expense in all.Where(value => value.UserId == Owner && linked.Add(value.Id)))
+                commitment.Occurrences.Add(Payment(expense));
+            AppendScenario(withPayments, name, commitments, all, today);
+            foreach (var commitment in commitments)
+                commitment.Occurrences.RemoveAll(value => value.Kind == CommitmentOccurrenceKind.RecordedPayment);
+        }
+
+        Assert.Equal(withoutPayments.ToString(), withPayments.ToString());
+
+        var golden = new System.Text.StringBuilder();
+        foreach (var (name, commitments, expenses, today) in GoldenScenarios())
+        {
+            foreach (var commitment in commitments)
+                commitment.Occurrences.Add(Payment(Expense(9000 + commitment.Occurrences.Count, today, 10m, "other text")));
+            golden.Append(name).Append('@').Append(today.ToString("O")).Append('\n');
+            foreach (var detection in _detector.Detect(Owner, commitments, expenses, today))
+                AppendDetection(golden, detection);
+        }
+        Assert.Equal(DetectGoldenSha256, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(golden.ToString()))));
+    }
+
+    private void AppendScenario(
+        System.Text.StringBuilder builder,
+        string name,
+        Commitment[] commitments,
+        Expense[] expenses,
+        DateOnly today)
+    {
+        builder.Append(name).Append('@').Append(today.ToString("O")).Append('\n');
+        foreach (var detection in _detector.Detect(Owner, commitments, expenses, today))
+            AppendDetection(builder, detection);
+        foreach (var slot in _detector.DetectDueSlots(Owner, commitments, expenses, today))
+            builder.Append(string.Join('|', "due", slot.Commitment.Id, slot.SlotAnchor, slot.WindowStart,
+                slot.WindowEnd, slot.IsLate, slot.PrefillDate, slot.PrefillDescription, slot.PrefillCategory))
+                .Append('\n');
+    }
+
+    private static CommitmentOccurrence Payment(Expense expense) => new()
+    {
+        ExpenseId = expense.Id,
+        Expense = expense,
+        Kind = CommitmentOccurrenceKind.RecordedPayment,
+        SlotAnchor = expense.Date
+    };
+
     private static IEnumerable<(string Name, Commitment[] Commitments, Expense[] Expenses, DateOnly Today)> GoldenScenarios()
     {
         var windows = new[] { (0, 0), (2, 5), (20, 20) };
