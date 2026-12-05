@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { getSessionSnapshot } from "../../../shared/auth/session";
+import { cacheKey, currentEpoch, peek, store } from "../../../shared/api/readCache";
+import { localThroughDate } from "../../analytics/utils/cashFlowPresentation";
 import { commitmentsApi } from "../api/commitmentsApi";
 import { englishT } from "../utils/formatCommitments";
 
@@ -40,14 +43,21 @@ export function getCommitmentErrorMessage(error, t = englishT) {
   return t(errorKey(error));
 }
 
+const commitmentsKey = (session) => cacheKey(session, "commitments", localThroughDate());
+
 export function useCommitments() {
   const { t } = useTranslation("commitments");
-  const [candidates, setCandidates] = useState([]);
-  const [dismissedCandidates, setDismissedCandidates] = useState([]);
-  const [commitments, setCommitments] = useState([]);
-  const [commitmentChanges, setCommitmentChanges] = useState([]);
-  const [changeEvaluatedOn, setChangeEvaluatedOn] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // A cached read (all three endpoints together) shows at once; the read still runs.
+  const [seed] = useState(() => {
+    const session = getSessionSnapshot();
+    return session.signedIn ? peek(commitmentsKey(session)) : undefined;
+  });
+  const [candidates, setCandidates] = useState(seed?.candidates ?? []);
+  const [dismissedCandidates, setDismissedCandidates] = useState(seed?.dismissedCandidates ?? []);
+  const [commitments, setCommitments] = useState(seed?.commitments ?? []);
+  const [commitmentChanges, setCommitmentChanges] = useState(seed?.commitmentChanges ?? []);
+  const [changeEvaluatedOn, setChangeEvaluatedOn] = useState(seed?.changeEvaluatedOn ?? null);
+  const [loading, setLoading] = useState(!seed);
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -56,7 +66,10 @@ export function useCommitments() {
   const busyRef = useRef(null);
   const refresh = useCallback(async ({ rethrow = false } = {}) => {
     const currentRequestId = ++requestId.current;
-    setLoading(true);
+    const session = getSessionSnapshot();
+    const key = commitmentsKey(session);
+    const epoch = currentEpoch();
+    setLoading(!session.signedIn || peek(key) === undefined);
     setLoadError(null);
     try {
       const requests = [
@@ -66,11 +79,19 @@ export function useCommitments() {
       ];
       const [candidateResponse, commitmentResponse, changeResponse] = await Promise.all(requests);
       if (currentRequestId === requestId.current) {
-        setCandidates(candidateResponse.data?.candidates ?? []);
-        setDismissedCandidates(candidateResponse.data?.dismissedCandidates ?? []);
-        setCommitments(commitmentResponse.data ?? []);
-        setCommitmentChanges(changeResponse?.data?.changes ?? []);
-        setChangeEvaluatedOn(changeResponse?.data?.evaluatedOn ?? null);
+        const next = {
+          candidates: candidateResponse.data?.candidates ?? [],
+          dismissedCandidates: candidateResponse.data?.dismissedCandidates ?? [],
+          commitments: commitmentResponse.data ?? [],
+          commitmentChanges: changeResponse?.data?.changes ?? [],
+          changeEvaluatedOn: changeResponse?.data?.evaluatedOn ?? null,
+        };
+        store(key, next, epoch, session);
+        setCandidates(next.candidates);
+        setDismissedCandidates(next.dismissedCandidates);
+        setCommitments(next.commitments);
+        setCommitmentChanges(next.commitmentChanges);
+        setChangeEvaluatedOn(next.changeEvaluatedOn);
       }
       return true;
     } catch (error) {

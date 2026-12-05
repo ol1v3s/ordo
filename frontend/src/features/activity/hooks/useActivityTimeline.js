@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getSessionSnapshot, subscribeToSession } from "../../../shared/auth/session";
+import { cacheKey, currentEpoch, peek, store } from "../../../shared/api/readCache";
 import { activityTimelineApi } from "../api/activityTimelineApi";
 import { EMPTY_TIMELINE_FILTER, timelineFilterParams, timelineFilterKey } from "../utils/timelineFilter";
 import {
@@ -30,8 +31,15 @@ export function useActivityTimeline({ enabled = true, filter = EMPTY_TIMELINE_FI
   const session = useSyncExternalStore(subscribeToSession, getSessionSnapshot);
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const [state, setState] = useState(null);
-  const stateRef = useRef(null);
+  // Only the first page is cached; "Load more" pages and the cursor are never reused.
+  const [seed] = useState(() => {
+    const cached = enabled && session.signedIn ? peek(cacheKey(session, "timeline", filterKey)) : undefined;
+    return cached
+      ? { session, filterKey, filter: appliedFilter, ...cached, ...FLAGS }
+      : null;
+  });
+  const [state, setState] = useState(seed);
+  const stateRef = useRef(seed);
   const latest = useRef(0);
   const activeController = useRef(null);
 
@@ -65,6 +73,8 @@ export function useActivityTimeline({ enabled = true, filter = EMPTY_TIMELINE_FI
     const previous = stateRef.current?.session === readSession && stateRef.current.filterKey === filterKey
       ? stateRef.current : null;
     const scope = { filterKey, filter: appliedFilter };
+    const key = cacheKey(readSession, "timeline", filterKey);
+    const epoch = currentEpoch();
     commit({
       session: readSession,
       ...scope,
@@ -105,6 +115,7 @@ export function useActivityTimeline({ enabled = true, filter = EMPTY_TIMELINE_FI
       }
 
       const { items, page } = response.data;
+      store(key, { items, nextCursor: page.nextCursor, hasMore: page.hasMore }, epoch, readSession);
       commit({
         session: readSession,
         ...scope,

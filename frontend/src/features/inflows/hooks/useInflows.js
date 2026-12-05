@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getSessionSnapshot, subscribeToSession } from "../../../shared/auth/session";
+import { cacheKey, currentEpoch, peek, store } from "../../../shared/api/readCache";
 import { inflowsApi } from "../api/inflowsApi";
 
 function completedWrite(response, extra = {}) {
@@ -12,7 +13,10 @@ export function useInflows() {
   const session = useSyncExternalStore(subscribeToSession, getSessionSnapshot);
   const sessionRef = useRef(session);
   sessionRef.current = session;
-  const [state, setState] = useState(null);
+  const [state, setState] = useState(() => {
+    const cached = session.signedIn ? peek(cacheKey(session, "inflows")) : undefined;
+    return cached ? { session, inflows: cached, loading: false, error: null } : null;
+  });
   const mounted = useRef(false);
   const latestRead = useRef(0);
   const activeController = useRef(null);
@@ -39,10 +43,13 @@ export function useInflows() {
 
     invalidateRead();
     const id = latestRead.current;
+    const key = cacheKey(readSession, "inflows");
+    const epoch = currentEpoch();
+    const cached = readSession.signedIn ? peek(key) : undefined;
     setState((previous) => ({
       session: readSession,
-      inflows: previous?.session === readSession ? previous.inflows : [],
-      loading: Boolean(readSession.signedIn),
+      inflows: previous?.session === readSession ? previous.inflows : (cached ?? []),
+      loading: Boolean(readSession.signedIn) && cached === undefined,
       error: null,
     }));
 
@@ -59,6 +66,7 @@ export function useInflows() {
       const response = await inflowsApi.getAll(controller.signal);
       if (!current()) return { stale: true };
       if (!Array.isArray(response?.data)) throw new Error("Invalid inflow list response.");
+      store(key, response.data, epoch, readSession);
       setState({
         session: readSession,
         inflows: response.data,
