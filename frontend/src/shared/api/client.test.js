@@ -3,6 +3,7 @@ import { AxiosError, CanceledError } from 'axios'
 import client from './client'
 import { clearSession, establishSession, getAccessToken, getSessionSnapshot, replaceAccessToken, subscribeToSession } from '../auth/session'
 import { refreshWebSession } from '../auth/webSession'
+import { cacheKey, clearAll, currentEpoch, peek, store } from './readCache'
 import { clearRequestReference, getRequestReference } from './requestReference'
 
 function httpError(config, status = 401) {
@@ -323,5 +324,81 @@ describe('server error support reference (#340)', () => {
     expect(getRequestReference()).toBeNull()
     await failWith(401, { headers: { 'x-request-id': 'aaaaaaaa11111111' } })
     expect(getRequestReference()).toBeNull()
+  })
+})
+
+describe('read cache invalidation by writes (#366)', () => {
+  const ok = (config) => Promise.resolve({ data: {}, status: 200, statusText: 'OK', headers: {}, config })
+
+  function seed() {
+    establishSession('jwt-value', 'person@example.com')
+    const session = getSessionSnapshot()
+    const key = cacheKey(session, 'x')
+    clearAll()
+    store(key, 'cached', currentEpoch(), session)
+    expect(peek(key)).toBe('cached')
+    return { key, session }
+  }
+
+  beforeEach(() => {
+    clearSession()
+    localStorage.clear()
+    vi.mocked(refreshWebSession).mockReset()
+    vi.mocked(refreshWebSession).mockResolvedValue(false)
+  })
+
+  it('keeps the cache on a GET', async () => {
+    const { key } = seed()
+    await client.get('/api/expenses', { adapter: ok })
+    expect(peek(key)).toBe('cached')
+  })
+
+  it('clears at the start and at the end of a successful write', async () => {
+    const { key, session } = seed()
+    const before = currentEpoch()
+    let epochDuring
+    await client.post('/api/expenses', {}, {
+      adapter: (config) => { epochDuring = currentEpoch(); return ok(config) },
+    })
+    expect(peek(key)).toBeUndefined()
+    expect(epochDuring).toBeGreaterThan(before)
+    expect(currentEpoch()).toBeGreaterThan(epochDuring)
+    // A read that started before the write cannot store afterwards.
+    expect(store(key, 'late', before, session)).toBe(false)
+  })
+
+  it('clears after a failed write', async () => {
+    const { key } = seed()
+    const adapter = (config) => Promise.reject(httpError(config, 500))
+    await client.put('/api/expenses/1', {}, { adapter }).catch(() => {})
+    expect(peek(key)).toBeUndefined()
+  })
+
+  it('bumps the epoch again after an aborted write', async () => {
+    seed()
+    const controller = new AbortController()
+    let during
+    const adapter = (config) => new Promise((_resolve, reject) => {
+      during = currentEpoch()
+      controller.signal.addEventListener('abort', () => reject(new CanceledError('canceled', config)))
+    })
+    const request = client.delete('/api/expenses/1', { adapter, signal: controller.signal }).catch(() => {})
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    controller.abort()
+    await request
+    expect(currentEpoch()).toBeGreaterThan(during)
+  })
+
+  it('clears after a 401, refresh and retry of a write', async () => {
+    const { key } = seed()
+    vi.mocked(refreshWebSession).mockImplementation(async () => {
+      replaceAccessToken('jwt-new', 'person@example.com')
+      return true
+    })
+    const adapter = (config) => (config.webSessionRetried ? ok(config) : Promise.reject(httpError(config)))
+    const before = currentEpoch()
+    await client.post('/api/expenses', {}, { adapter })
+    expect(peek(key)).toBeUndefined()
+    expect(currentEpoch()).toBeGreaterThan(before)
   })
 })

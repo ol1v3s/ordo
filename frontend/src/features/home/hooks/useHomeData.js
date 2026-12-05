@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getSessionSnapshot, subscribeToSession } from "../../../shared/auth/session";
+import { cacheKey, currentEpoch, peek, store } from "../../../shared/api/readCache";
 import { localThroughDate } from "../../analytics/utils/cashFlowPresentation";
 import { homeApi } from "../api/homeApi";
 import { isHomeResponse } from "../utils/homePresentation";
 
 export function useHomeData() {
   const session = useSyncExternalStore(subscribeToSession, getSessionSnapshot);
-  const [state, setState] = useState(null);
+  // A page already visited shows its cached data at once; the read below still runs.
+  const [state, setState] = useState(() => {
+    if (!session.signedIn) return null;
+    const activityThroughDate = localThroughDate();
+    const data = peek(cacheKey(session, "home", activityThroughDate));
+    return data ? { session, activityThroughDate, loading: false, data, error: false } : null;
+  });
   const latest = useRef(0);
   const activeController = useRef(null);
 
@@ -22,11 +29,15 @@ export function useHomeData() {
       && readSession === getSessionSnapshot()
       && !controller.signal.aborted;
 
-    setState({ session: readSession, activityThroughDate, loading: true, data: null, error: false });
+    const key = cacheKey(readSession, "home", activityThroughDate);
+    const epoch = currentEpoch();
+    const cached = peek(key);
+    setState({ session: readSession, activityThroughDate, loading: cached === undefined, data: cached ?? null, error: false });
     try {
       const response = await homeApi.getHome(activityThroughDate, controller.signal);
       if (!current()) return { stale: true };
       if (!isHomeResponse(response?.data)) throw new Error("Invalid Home response.");
+      store(key, response.data, epoch, readSession);
       setState({ session: readSession, activityThroughDate, loading: false, data: response.data, error: false });
       return { stale: false, failed: false, data: response.data };
     } catch {
