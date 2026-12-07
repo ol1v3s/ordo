@@ -48,6 +48,7 @@ silently treating every detected pattern as a financial fact.
 - **Recurring expenses:** See active saved recurring expenses, amounts, and timing patterns
   first, then review supported changes and possible recurring expenses. Edit,
   pause, reactivate, or end saved recurring expenses; confirm or dismiss suggestions.
+  A due recurring expense on Home can be confirmed, recorded, or linked to an existing transaction (with Undo).
   Rows show one main action with the rest in an actions menu, details disclose
   supporting records, and inactive, reviewed, and dismissed history sits in
   collapsed sections. Amount and timing comparisons and payments

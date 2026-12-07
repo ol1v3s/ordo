@@ -24,6 +24,13 @@ the permanent, complete archive.
 
 ## History
 
+### 2026-12-07 — Link a transaction from a due recurring expense
+
+[Issue #368](https://github.com/OL1V3S/ordo/issues/368)
+
+- A due recurring expense on Home now has a Link action next to Confirm. Pick an existing expense near the due date to count it as the payment; it marks the slot paid without creating money.
+- A "Linked" notice offers Undo, which removes only the link. Amounts that differ from the expected amount show a warning but can still be linked.
+
 ### 2026-12-04 — Web: lazy pages and cached page data
 
 [Issue #366](https://github.com/OL1V3S/ordo/issues/366)
@@ -156,10 +163,3 @@ the permanent, complete archive.
 
 - Every access token now carries `iss = ordo-api` and `aud = ordo-clients`; claims, lifetime and algorithm are otherwise unchanged.
 - Validation stays off in this phase, so existing tokens keep working; phase 2 enables it after older tokens expire. No client, config or schema change.
-
-### 2026-10-23 — Web security headers
-
-[PR #315](https://github.com/OL1V3S/ordo/pull/315) · [Issue #307](https://github.com/OL1V3S/ordo/issues/307)
-
-- The web app now sends a Content Security Policy (own scripts plus one hashed inline theme script; API calls only to the app and the Render backend) and `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` and `Permissions-Policy` headers, set in `frontend/vercel.json`.
-- A frontend test fails if the inline script changes without its hash, if the API origin and CSP drift apart, or if unsafe CSP sources are added. Backend, API and iOS are unchanged.

@@ -180,6 +180,12 @@ makes only this family unavailable.
 - Due rule, visible span and paid semantics: see
   [`commitment-intelligence.md`](commitment-intelligence.md#commitment-due-slots).
 - `prefillDate` is the UTC `evaluatedOn`; clients use it, never device today.
+- Each due row offers Link beside Confirm. Link opens a picker in place, loads
+  `GET /api/commitments/{id}/payment-candidates?slotAnchor=` on open (Home's own
+  read is unchanged), and links with `POST .../payments`. Home then re-reads and
+  the row drops. A "Linked" notice carries Undo, which calls
+  `DELETE .../payments/{expenseId}`, re-reads Home and shows "Link removed".
+  An unknown outcome blocks resubmitting until the picker is re-checked.
 - Order: late first, then `windowEnd`, then anchor, then commitment ID. Cap 2.
 - Prefill description and category come from the latest confirmation Expense.
   Commitment change items still omit category and evidence.

@@ -8,6 +8,8 @@ import { inflowsApi } from "../../features/inflows/api/inflowsApi";
 import { useExpenseCapture } from "../../features/expenses/hooks/useExpenseCapture";
 import { useInflowCapture } from "../../features/inflows/hooks/useInflowCapture";
 import HomePaycheckLink from "../../features/home/components/HomePaycheckLink";
+import HomeCommitmentLink from "../../features/home/components/HomeCommitmentLink";
+import { commitmentsApi } from "../../features/commitments/api/commitmentsApi";
 import HomeCommitmentConfirm from "../../features/home/components/HomeCommitmentConfirm";
 import ExpenseForm from "../../features/expenses/components/ExpenseForm";
 import InflowForm from "../../features/inflows/components/InflowForm";
@@ -39,6 +41,7 @@ export default function OverviewPage() {
   const [feedback, setFeedback] = useState(null);
   const [linkTarget, setLinkTarget] = useState(null);
   const [linkStatus, setLinkStatus] = useState(null);
+  const [undoing, setUndoing] = useState(false);
   const [confirmTarget, setConfirmTarget] = useState(null);
   // Confirm stays off for a recorded commitment until Home has re-read (a new data object).
   const [confirmHeld, setConfirmHeld] = useState(null);
@@ -96,8 +99,8 @@ export default function OverviewPage() {
     const frame = window.requestAnimationFrame(() => recoveryLink.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [recovery.source]);
-  const canStart = !active && !linkTarget && !confirmTarget && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
-  const canLink = !active && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
+  const canStart = !active && !undoing && !linkTarget && !confirmTarget && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
+  const canLink = !active && !undoing && !recovery.source && !recovery.loading && !expense.recoveryRequired && !cashIn.gate;
   const linkKey = (item) => `${item.paycheckProfileId}-${item.anchorDate}`;
   function startLink(item) {
     if (!canLink || linkTarget || confirmTarget) return;
@@ -149,6 +152,46 @@ export default function OverviewPage() {
         (button ?? attentionHeading.current)?.focus();
       });
     }
+  }
+  const commitmentLinkKey = (item) => `commitment:${dueKey(item)}`;
+  function startCommitmentLink(item) {
+    if (!canLink || linkTarget || confirmTarget || undoing || confirmBlocked(item)) return;
+    setFeedback(null);
+    setLinkStatus(null);
+    setLinkTarget({ kind: "commitment", key: commitmentLinkKey(item) });
+  }
+  async function closeCommitmentLink(item, expenseId) {
+    const target = linkTarget;
+    setLinkTarget(null);
+    const result = await refreshAfterWrite();
+    if (result.stale) return;
+    if (expenseId !== undefined) {
+      setLinkStatus({ key: result.refreshFailed ? "attention.commitmentLinkedRefreshFailed" : "attention.commitmentLinked",
+        undo: { commitmentId: item.commitmentId, expenseId, name: item.commitmentName } });
+      window.requestAnimationFrame(() => linkStatusRef.current?.focus());
+    } else {
+      window.requestAnimationFrame(() => {
+        const button = Array.from(document.querySelectorAll("[data-commitment-link-key]")).find((node) => node.dataset.commitmentLinkKey === target?.key);
+        (button ?? attentionHeading.current)?.focus();
+      });
+    }
+  }
+  async function undoCommitmentLink(undo) {
+    if (undoing) return;
+    setUndoing(true);
+    try {
+      await commitmentsApi.unlinkPayment(undo.commitmentId, undo.expenseId);
+    } catch {
+      setUndoing(false);
+      setLinkStatus({ key: "attention.commitmentLinkErrors.request_failed", tone: "danger", undo });
+      window.requestAnimationFrame(() => linkStatusRef.current?.focus());
+      return;
+    }
+    const result = await refreshAfterWrite();
+    setUndoing(false);
+    if (result.stale) return;
+    setLinkStatus({ key: result.refreshFailed ? "attention.commitmentLinkRemovedRefreshFailed" : "attention.commitmentLinkRemoved" });
+    window.requestAnimationFrame(() => linkStatusRef.current?.focus());
   }
   async function refreshHome() {
     let refreshed = false;
@@ -232,7 +275,10 @@ export default function OverviewPage() {
           onCancel={closeCashIn} pending={cashIn.pending} disabled={Boolean(recovery.source)} fieldErrors={Object.fromEntries(Object.entries(cashIn.fieldErrors).map(([field, code]) => [field, t(`capture.cashIn.${code}`)]))}
           copy={{ ...t("capture.cashIn", { returnObjects: true }) }} />}
       </div>
-      {linkStatus && <div ref={linkStatusRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage tone={linkStatus.tone}>{t(linkStatus.key)}</StatusMessage></div>}
+      {linkStatus && <div ref={linkStatusRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage tone={linkStatus.tone}>{t(linkStatus.key)}</StatusMessage>
+        {linkStatus.undo && <button type="button" className="button-ghost" disabled={undoing}
+          aria-label={t("attention.commitmentUndoFor", { name: linkStatus.undo.name })}
+          onClick={() => undoCommitmentLink(linkStatus.undo)}>{t("attention.commitmentUndo")}</button>}</div>}
       {feedback && <div ref={feedback.source === "expense" ? expense.feedbackRef : cashIn.feedbackRef} tabIndex={-1} role="status" aria-live="polite"><StatusMessage tone={feedback.tone}>{feedback.refreshFailed
         ? t(feedback.source === "expense" ? "capture.feedback.expenseSavedRefreshFailed" : "capture.feedback.cashInSavedRefreshFailed")
           : t(feedback.outcome === "unknown" ? "capture.feedback.unknown" : feedback.outcome === "refreshed" ? "capture.feedback.refreshed"
@@ -280,10 +326,17 @@ export default function OverviewPage() {
                 })
                 : formatHomeProjectionAmount(item.expectedAmount, locale),
             })}
-            actions={<button type="button" className="button-ghost" data-confirm-key={key}
-              aria-expanded={confirmTarget?.key === key} aria-label={t("attention.recordFor", { name: item.commitmentName })}
-              disabled={!canLink || Boolean(linkTarget) || Boolean(confirmTarget) || confirmBlocked(item)}
-              onClick={() => startConfirm(item)}>{t(action)}</button>}>
+            actions={<>
+              <button type="button" className="button-ghost" data-confirm-key={key}
+                aria-expanded={confirmTarget?.key === key} aria-label={t("attention.recordFor", { name: item.commitmentName })}
+                disabled={!canLink || Boolean(linkTarget) || Boolean(confirmTarget) || undoing || confirmBlocked(item)}
+                onClick={() => startConfirm(item)}>{t(action)}</button>
+              <button type="button" className="button-ghost" data-commitment-link-key={commitmentLinkKey(item)}
+                aria-expanded={linkTarget?.key === commitmentLinkKey(item)} aria-label={t("attention.commitmentLinkFor", { name: item.commitmentName })}
+                disabled={!canLink || Boolean(linkTarget) || Boolean(confirmTarget) || undoing || confirmBlocked(item)}
+                onClick={() => startCommitmentLink(item)}>{t("attention.commitmentLink")}</button></>}>
+            {linkTarget?.key === commitmentLinkKey(item) && <HomeCommitmentLink item={item}
+              onLinked={(expenseId) => closeCommitmentLink(item, expenseId)} onClose={() => closeCommitmentLink(item)} />}
             {confirmTarget?.key === key && <HomeCommitmentConfirm item={item}
               createExpense={async (payload) => { await expensesApi.create(payload); return {}; }}
               isExternallyBlocked={() => Boolean(active) || Boolean(linkTarget) || Boolean(recovery.source)}
