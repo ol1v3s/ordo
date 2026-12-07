@@ -687,7 +687,7 @@ public sealed class CommitmentChangeDetectorTests
 
     // Golden fixture: Detect output and fingerprints must not change when the
     // due-slot rule shares the detector's preparation step (#365).
-    private const string PaymentFixtureSha256 = "5A70610680E33AD2C0644AC768531DCA40C36B20AF4FCC89BD0F625D2C653A59";
+    private const string PaymentFixtureSha256 = "8786CF4963BA569ECC0470521C6CEA63FE1410345FC29C2BA8E8511D26E9F7EC";
 
     [Fact]
     public void Recorded_payment_with_other_text_fills_its_slot_without_feeding_amount_or_timing()
@@ -706,6 +706,21 @@ public sealed class CommitmentChangeDetectorTests
         Assert.Equal(CommitmentChangeState.WithinExpectation, detection.Amount.State);
         Assert.Equal(CommitmentChangeState.WithinExpectation, detection.Timing.State);
         Assert.Empty(_detector.DetectDueSlots(Owner, [commitment], [payment], new DateOnly(2026, 3, 19)));
+    }
+
+    [Fact]
+    public void Amount_deviation_run_continues_across_a_paid_slot()
+    {
+        var commitment = Monthly();
+        var march = Expense(70, new DateOnly(2026, 3, 15), 12m);
+        var paid = Expense(71, new DateOnly(2026, 4, 16), 99m, "BANK TEXT", "misc");
+        var may = Expense(72, new DateOnly(2026, 5, 15), 12m);
+        commitment.Occurrences.Add(Payment(paid));
+
+        var detection = Single(_detector.Detect(Owner, [commitment], [march, paid, may], new DateOnly(2026, 5, 20)));
+
+        Assert.Equal(CommitmentChangeState.PossibleChange, detection.Amount.State);
+        Assert.Equal(2, detection.Amount.Evidence.Count);
     }
 
     [Fact]
@@ -863,8 +878,9 @@ public sealed class CommitmentChangeDetectorTests
         foreach (var detection in _detector.Detect(Owner, commitments, expenses, today))
             AppendDetection(builder, detection);
         foreach (var slot in _detector.DetectDueSlots(Owner, commitments, expenses, today))
-            builder.Append(string.Join('|', "due", slot.Commitment.Id, slot.SlotAnchor, slot.WindowStart,
-                slot.WindowEnd, slot.IsLate, slot.PrefillDate, slot.PrefillDescription, slot.PrefillCategory))
+            builder.Append(string.Join('|', "due", slot.Commitment.Id,
+                slot.SlotAnchor.ToString("O"), slot.WindowStart.ToString("O"), slot.WindowEnd.ToString("O"),
+                slot.IsLate, slot.PrefillDate.ToString("O"), slot.PrefillDescription, slot.PrefillCategory))
                 .Append('\n');
     }
 

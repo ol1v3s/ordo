@@ -300,7 +300,11 @@ struct OrdoAPI: Sendable {
     func inflows(accessToken: String) async throws -> Data { try await get("api/inflows", accessToken: accessToken) }
 
     private func get(_ path: String, accessToken: String) async throws -> Data {
-        var request = URLRequest(url: baseURL.appending(path: path))
+        try await get(url: baseURL.appending(path: path), accessToken: accessToken)
+    }
+
+    private func get(url: URL, accessToken: String) async throws -> Data {
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
@@ -392,7 +396,12 @@ struct OrdoAPI: Sendable {
     }
 
     func commitmentPaymentCandidates(accessToken: String, id: String, slotAnchor: String) async throws -> Data {
-        try await get("api/commitments/\(id)/payment-candidates?slotAnchor=\(slotAnchor)", accessToken: accessToken)
+        var components = URLComponents(
+            url: baseURL.appending(path: "api/commitments/\(id)/payment-candidates"),
+            resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "slotAnchor", value: slotAnchor)]
+        guard let url = components?.url else { throw APIError.invalidResponse }
+        return try await get(url: url, accessToken: accessToken)
     }
 
     /// `201` linked, `200` already linked (a repeat of the same bytes is safe).

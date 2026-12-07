@@ -211,6 +211,8 @@ slot anchor; it creates and changes no money.
   evidence cannot be unlinked here (`payment_link_protected`).
 - A paid slot adds a `recorded-payments` block to the change-review fingerprint;
   unpaid slots leave existing fingerprints unchanged.
+- Linking a payment changes that commitment's review fingerprints, so a stored
+  dismissal can come back as a new proposal.
 
 ### Change-review persistence staging
 
