@@ -152,6 +152,7 @@ describe('app page-load behavior', () => {
     await advance(0)
     app.act(() => { app.session.establishSession(jwt(HOUR), 'old@example.invalid') })
     renderApp('/overview')
+    await advance(0)
     expect(app.screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
 
     const pending = deferred()
@@ -166,6 +167,7 @@ describe('app page-load behavior', () => {
     expect(app.screen.queryByRole('heading', { name: 'Authentication content' })).not.toBeInTheDocument()
 
     pending.resolve({ status: 200, data: { token: jwt(2 * HOUR), email: 'new@example.invalid' } })
+    await advance(0)
     await advance(0)
     expect(app.screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument()
     expect(app.session.getSessionSnapshot()).toMatchObject({ signedIn: true, id: 'other-tab-sign-in', email: 'new@example.invalid' })

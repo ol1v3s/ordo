@@ -11,6 +11,7 @@ import { ThemeProvider } from '../shared/theme/ThemeProvider'
 import client from '../shared/api/client'
 import { clearSession, establishSession, getAccessToken } from '../shared/auth/session'
 import { authApi } from '../shared/api/authApi'
+import { resetPagePrefetchForTests } from './pageLoaders'
 
 vi.mock('../features/transactions/pages/TransactionsPage', () => ({
   default: function TransactionsWorkspace() {
@@ -109,6 +110,22 @@ describe('application routes and shell', () => {
     renderAt('/')
     expect(screen.getByRole('heading', { name: 'Authentication content' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Primary navigation' })).not.toBeInTheDocument()
+  })
+
+  it('prefetches page files after sign-in, not while signed out', async () => {
+    const idle = vi.fn()
+    vi.stubGlobal('requestIdleCallback', idle)
+    resetPagePrefetchForTests()
+    const signedOut = renderAt('/')
+    await screen.findByRole('heading', { name: 'Authentication content' })
+    await new Promise((r) => setTimeout(r, 1600))
+    expect(idle).not.toHaveBeenCalled()
+    signedOut.unmount()
+    setToken('jwt-value')
+    renderAt('/overview')
+    await screen.findByRole('heading', { name: 'Welcome back' })
+    await new Promise((r) => setTimeout(r, 1600))
+    expect(idle).toHaveBeenCalledTimes(1)
   })
 
   it('redirects an authenticated root visit to overview', async () => {
@@ -505,9 +522,9 @@ describe('application routes and shell', () => {
     ['/confirm-email?userId=user-123&token=value', 'Confirmation content'],
     ['/forgot-password', 'Forgot password content'],
     ['/reset-password?email=person%40example.com&token=value', 'Reset password content'],
-  ])('keeps public recovery route %s outside the shell', (path, heading) => {
+  ])('keeps public recovery route %s outside the shell', async (path, heading) => {
     renderAt(path)
-    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Primary navigation' })).not.toBeInTheDocument()
   })
 

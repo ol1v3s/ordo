@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { getSessionSnapshot } from "../../../shared/auth/session";
+import { cacheKey, currentEpoch, peek, store } from "../../../shared/api/readCache";
+import { localThroughDate } from "../../analytics/utils/cashFlowPresentation";
 import { inflowsApi } from "../../inflows/api/inflowsApi";
 import { paychecksApi } from "../api/paychecksApi";
 import { englishT } from "../utils/formatPaychecks";
@@ -33,19 +36,26 @@ export function getPaycheckErrorMessage(error, t = englishT) {
   return t(errorKey(errorCode(error)));
 }
 
+const paychecksKey = (session) => cacheKey(session, "paychecks", localThroughDate());
+
 export function usePaychecks() {
   const { t } = useTranslation("paychecks");
-  const [candidates, setCandidates] = useState([]);
-  const [dismissedCandidates, setDismissedCandidates] = useState([]);
-  const [paychecks, setPaychecks] = useState([]);
-  const [candidatesEvaluatedOn, setCandidatesEvaluatedOn] = useState(null);
-  const [paychecksEvaluatedOn, setPaychecksEvaluatedOn] = useState(null);
+  // A cached read (candidates, paychecks and deposits together) shows at once; the read still runs.
+  const [seed] = useState(() => {
+    const session = getSessionSnapshot();
+    return session.signedIn ? peek(paychecksKey(session)) : undefined;
+  });
+  const [candidates, setCandidates] = useState(seed?.candidates ?? []);
+  const [dismissedCandidates, setDismissedCandidates] = useState(seed?.dismissedCandidates ?? []);
+  const [paychecks, setPaychecks] = useState(seed?.paychecks ?? []);
+  const [candidatesEvaluatedOn, setCandidatesEvaluatedOn] = useState(seed?.candidatesEvaluatedOn ?? null);
+  const [paychecksEvaluatedOn, setPaychecksEvaluatedOn] = useState(seed?.paychecksEvaluatedOn ?? null);
   // Deposits feed advisory match suggestions only. Their read fails independently so the rest of
   // the page keeps working; `suggestionsReadId` advances only after every read succeeded together.
-  const [inflows, setInflows] = useState([]);
+  const [inflows, setInflows] = useState(seed?.inflows ?? []);
   const [suggestionsUnavailable, setSuggestionsUnavailable] = useState(false);
-  const [suggestionsReadId, setSuggestionsReadId] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [suggestionsReadId, setSuggestionsReadId] = useState(seed ? 1 : 0);
+  const [loading, setLoading] = useState(!seed);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -56,7 +66,7 @@ export function usePaychecks() {
   const mounted = useRef(false);
   const lifetime = useRef(0);
   const readId = useRef(0);
-  const initialSettled = useRef(false);
+  const initialSettled = useRef(Boolean(seed));
   const busyRef = useRef(null);
   const uncertainCreateRef = useRef(false);
   const uncertainReceiptRef = useRef(false);
@@ -65,6 +75,9 @@ export function usePaychecks() {
     if (!mounted.current) return false;
     const id = ++readId.current;
     const current = () => mounted.current && id === readId.current;
+    const session = getSessionSnapshot();
+    const key = paychecksKey(session);
+    const epoch = currentEpoch();
     if (initialSettled.current) setRefreshing(true);
     else setLoading(true);
     setLoadError(null);
@@ -77,6 +90,16 @@ export function usePaychecks() {
         ),
       ]);
       if (!current()) return false;
+      if (inflowResult.ok) {
+        store(key, {
+          candidates: candidateResponse.data.candidates,
+          dismissedCandidates: candidateResponse.data.dismissedCandidates,
+          candidatesEvaluatedOn: candidateResponse.data.evaluatedOn,
+          paychecks: paycheckResponse.data.paychecks,
+          paychecksEvaluatedOn: paycheckResponse.data.evaluatedOn,
+          inflows: inflowResult.data,
+        }, epoch, session);
+      }
       setCandidates(candidateResponse.data.candidates);
       setDismissedCandidates(candidateResponse.data.dismissedCandidates);
       setCandidatesEvaluatedOn(candidateResponse.data.evaluatedOn);

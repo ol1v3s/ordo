@@ -1,19 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
+import { getSessionSnapshot } from "../../../shared/auth/session";
+import { cacheKey, currentEpoch, peek, store } from "../../../shared/api/readCache";
 import { expensesApi } from "../api/expensesApi";
 
 //fetch/state
 
 export function useExpenses() {
-  const [expenses, setExpenses] = useState([]);
+  const [expenses, setExpenses] = useState(() => peek(cacheKey(getSessionSnapshot(), "expenses")) ?? []);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const refresh = useCallback(async function refresh() {
-    setLoading(true);
+    const session = getSessionSnapshot();
+    const key = cacheKey(session, "expenses");
+    const epoch = currentEpoch();
+    // With cached rows on screen, read again in the background without a spinner.
+    setLoading(peek(key) === undefined);
     setError(null);
     try {
       const res = await expensesApi.getAll();
       if (!Array.isArray(res?.data)) throw new Error("Invalid expense list response.");
+      store(key, res.data, epoch, session);
       setExpenses(res.data);
     } catch (requestError) {
       setExpenses([]);
