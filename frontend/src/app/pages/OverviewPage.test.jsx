@@ -267,7 +267,7 @@ describe("capture-first Home", () => {
         reviews: [{ dimension: "amount", state: "proposed_change" }],
       })),
       [
-        { kind: "budget_attention", category: "Groceries", state: "over_limit", spentAmount: "110.00", limitAmount: "100.00" },
+        { kind: "budget_attention", category: "Pet supplies", state: "over_limit", spentAmount: "110.00", limitAmount: "100.00" },
         { kind: "budget_attention", category: "Food", state: "at_limit", spentAmount: "50.00", limitAmount: "50.00" },
       ],
     );
@@ -277,12 +277,12 @@ describe("capture-first Home", () => {
 
     const list = await screen.findByRole("list", { name: "Items needing attention" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(list).getByText("Groceries")).toBeInTheDocument();
+    expect(within(list).getByText("Pet supplies")).toBeInTheDocument();
     expect(within(list).getByText("Over limit: $110.00 spent of $100.00.")).toBeInTheDocument();
     expect(within(list).getByText("Commitment 1")).toBeInTheDocument();
     expect(within(list).queryByText("Commitment 2")).not.toBeInTheDocument();
-    expect(within(list).queryByText("Food")).not.toBeInTheDocument();
-    expect(within(list).getByRole("link", { name: "Open Groceries budget" })).toHaveAttribute("href", "/budgets");
+    expect(within(list).queryByText("Groceries")).not.toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: "Open Pet supplies budget" })).toHaveAttribute("href", "/budgets");
     expect(screen.getByRole("link", { name: "See all 3 items to review" }))
       .toHaveAttribute("href", "/commitments#changes-review-heading");
   });

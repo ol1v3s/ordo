@@ -134,7 +134,7 @@ describe('import preview in Spanish', () => {
     expect(within(table).getByRole('checkbox', { name: `Seleccionar para importar: ${context}` })).toBeChecked()
     expect(within(table).getByLabelText(`Descripción del gasto: ${context}`)).toHaveValue('Coffee')
     expect(within(table).getByLabelText(`Categoría: ${context}`)).toHaveValue('food')
-    expect(within(table).getByRole('option', { name: 'Comida' })).toBeInTheDocument()
+    expect(within(table).getByRole('option', { name: 'Supermercado' })).toBeInTheDocument()
     expect(within(table).getByRole('option', { name: 'Sin categoría' })).toBeInTheDocument()
     expect(within(table).getByRole('option', { name: 'Otra' })).toBeInTheDocument()
     expect(within(table).getByRole('button', { name: `Guardar fila: ${context}` })).toBeDisabled()

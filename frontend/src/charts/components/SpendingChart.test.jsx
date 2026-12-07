@@ -98,14 +98,14 @@ describe('spending chart data', () => {
     />)
 
     const data = chartData()
-    expect(data.labels).toEqual(['Food', 'Transport', 'Bills'])
+    expect(data.labels).toEqual(['Groceries', 'Transport', 'Bills'])
     expect(data.datasets[0]).toMatchObject({ label: 'Spent', data: [25, 10, 0] })
     expect(data.datasets[1]).toMatchObject({ label: 'Budget Limit', data: [100, 0, 80] })
 
     expect(screen.getByTestId('chart-data').parentElement).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByRole('heading', { name: 'Spending and budget limit data' })).toBeInTheDocument()
 
-    const foodRow = screen.getByText('Food').closest('li')
+    const foodRow = screen.getByText('Groceries').closest('li')
     expect(foodRow).toHaveTextContent('Spent: $25.00')
     expect(foodRow).toHaveTextContent('Budget limit: $100.00')
 
@@ -121,13 +121,13 @@ describe('spending chart data', () => {
   it('localizes known and uncategorized keys in labels and the data summary and keeps a custom category as before', async () => {
     const totals = { food: 25, bills: 10, uncategorized: 5, 'home repair': 3 }
     const { rerender } = render(<SpendingChart totalsByCategory={totals} budgetLimitsByCategory={{}} />)
-    expect(chartData().labels).toEqual(['Food', 'Bills', 'Uncategorized', 'Home Repair'])
+    expect(chartData().labels).toEqual(['Groceries', 'Bills', 'Uncategorized', 'Home Repair'])
 
     await act(async () => { await i18n.changeLanguage('es') })
     rerender(<SpendingChart totalsByCategory={totals} budgetLimitsByCategory={{}} />)
-    expect(chartData().labels).toEqual(['Comida', 'Servicios', 'Sin categoría', 'Home Repair'])
+    expect(chartData().labels).toEqual(['Supermercado', 'Servicios', 'Sin categoría', 'Home Repair'])
     const rows = screen.getAllByRole('listitem')
-    expect(rows.map((row) => row.querySelector('strong').textContent)).toEqual(['Comida', 'Servicios', 'Sin categoría', 'Home Repair'])
+    expect(rows.map((row) => row.querySelector('strong').textContent)).toEqual(['Supermercado', 'Servicios', 'Sin categoría', 'Home Repair'])
   })
 
   it('shows the existing empty state when neither input contains categories', () => {

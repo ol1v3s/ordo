@@ -5,8 +5,8 @@ import i18n from "./i18n";
 import { categoryLabel } from "./categoryLabel";
 
 const KNOWN = {
-  en: { food: "Food", transport: "Transport", bills: "Bills", entertainment: "Entertainment", other: "Other", uncategorized: "Uncategorized" },
-  es: { food: "Comida", transport: "Transporte", bills: "Servicios", entertainment: "Entretenimiento", other: "Otra", uncategorized: "Sin categoría" },
+  en: { food: "Groceries", transport: "Transport", bills: "Bills", entertainment: "Entertainment", other: "Other", uncategorized: "Uncategorized" },
+  es: { food: "Supermercado", transport: "Transporte", bills: "Servicios", entertainment: "Entretenimiento", other: "Otra", uncategorized: "Sin categoría" },
 };
 
 afterEach(async () => { await i18n.changeLanguage("en"); });
@@ -36,7 +36,7 @@ describe("categoryLabel", () => {
 
   it("matches a known key regardless of case and surrounding spaces", async () => {
     await i18n.changeLanguage("es");
-    expect(categoryLabel(i18n.t, " Food ")).toBe("Comida");
+    expect(categoryLabel(i18n.t, " Food ")).toBe("Supermercado");
     expect(categoryLabel(i18n.t, "BILLS")).toBe("Servicios");
   });
 

@@ -122,9 +122,9 @@ describe("Activity spending in Spanish", () => {
     }
     expect(within(table).getByRole("cell", { name: "5.00" })).toBeInTheDocument();
     expect(within(table).getByText("01/09/2026")).toBeInTheDocument();
-    expect(within(table).getByText("Comida")).toBeInTheDocument();
+    expect(within(table).getByText("Supermercado")).toBeInTheDocument();
     expect(within(table).getByText("Servicios")).toBeInTheDocument();
-    expect(within(table).queryByText("Food")).not.toBeInTheDocument();
+    expect(within(table).queryByText("Groceries")).not.toBeInTheDocument();
     expect(within(table).queryByText("Bills")).not.toBeInTheDocument();
     expect(within(table).getByText("Monto exacto no disponible")).toBeInTheDocument();
     await user.click(within(table).getByRole("button", { name: /^Acciones del gasto Lunch, 01\/09\/2026 \(número 42\)$/ }));
@@ -145,7 +145,7 @@ describe("Activity spending in Spanish", () => {
     expect(within(task).getByPlaceholderText("Descripción")).toBeInTheDocument();
     expect(within(task).getByPlaceholderText("Monto")).toBeInTheDocument();
     expect(within(within(task).getByLabelText("Categoría")).getAllByRole("option").map((option) => option.textContent))
-      .toEqual(["Categoría", "Comida", "Transporte", "Servicios", "Entretenimiento", "Otra"]);
+      .toEqual(["Categoría", "Supermercado", "Transporte", "Servicios", "Entretenimiento", "Otra"]);
     await user.selectOptions(within(task).getByLabelText("Categoría"), "other");
     expect(within(task).getByLabelText("Categoría personalizada")).toBeInTheDocument();
     await user.selectOptions(within(task).getByLabelText("Categoría"), "");

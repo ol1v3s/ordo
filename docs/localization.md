@@ -117,10 +117,9 @@ import/export them, but the runtime must not depend on a translation service.
 - Auth password toggles use complete per-field labels (`passwordToggle.*`), not a
   lower-cased field label. `AuthShell` moves focus on a view change (`focusKey`), not
   when the language changes the title.
-- Category option labels are localized, but a stored category value (for example
-  `food`) is shown as stored and text search matches the stored value.
-  Localizing displayed values would change search semantics and needs a separate
-  decision.
+- Built-in categories show a localized label (`food` reads `Groceries` /
+  `Supermercado`); custom categories show as stored. Text search matches the stored
+  value. Changing that would change search semantics and needs a separate decision.
 - Import preview messages are keyed by backend code (`errors.*`, `confirmation.*`,
   `row.errorCodes.*`, `row.confirmationCodes.*`) and never by raw server text. A code
   without a catalog entry shows a readable fallback (the code with underscores
@@ -167,10 +166,9 @@ import/export them, but the runtime must not depend on a translation service.
   `límite` and `límite mensual`; copy about money actually recorded uses `gasto`,
   `gastos registrados`, and `usado`. Do not describe a limit as spent or recorded
   spending as a limit.
-- Budget cards show the stored category value as stored (for example `Food`, a custom
-  `Home Repair`) in both languages, inside a localized phrase such as
-  `Presupuesto de Food`. Only the category option labels in the add form are
-  localized; the stored value (`food`) and the request payload do not change.
+- Budget cards show the localized label of a built-in category inside a localized
+  phrase such as `Presupuesto de Supermercado`; a custom `Home Repair` shows as is.
+  The stored value (`food`) and the request payload do not change.
   Budgets keeps the `$` amounts, the `YYYY-MM` month text, and the
   browser-formatted next-reset date in both languages until formatters adopt the
   direction below.
@@ -206,10 +204,9 @@ import/export them, but the runtime must not depend on a translation service.
   registrados`, `No hay depósitos registrados`); never describe an unavailable figure as
   zero or a recorded zero as unavailable.
 - Analytics keeps `$` amounts, percentages, the `YYYY-MM` option values, the numeric
-  `MM/DD/YYYY` expense dates in Largest expenses, and stored category values as
-  stored (for example `Food`) in both languages until formatters adopt the direction
-  below. The category ranking order and the budget and comparison calculations are
-  unchanged.
+  `MM/DD/YYYY` expense dates in Largest expenses in both languages until formatters
+  adopt the direction below. Built-in categories show their localized label. The
+  category ranking order and the budget and comparison calculations are unchanged.
 - Commitments messages are keyed by meaning (`page.*`, `saved.*`, `candidates.*`,
   `history.*`, `form.*`, `changes.*`, `feedback.errors.*`, `feedback.notices.*`) and
   never by raw server text. `useCommitments` keeps a catalog key in its state and
@@ -323,6 +320,7 @@ In English, a paycheck is always `paycheck`, and a recurring outflow is always
 | Why we suggested this | Why we suggested this | Por qué lo sugerimos | Replaces "Detection details" |
 | Review again | Review again | Volver a revisar | Replaces "Reconsider" |
 | Not seen / possibly ended | Not seen lately / May have ended | No ha aparecido últimamente / Puede que haya terminado | Not an automatic status change |
+| Category `food` | Groceries | Supermercado | Stored value `food` unchanged |
 | Category `bills` | Bills | Servicios | Stored value `bills` unchanged |
 | Refund / reimbursement | refund / reimbursement | devolución / reembolso | A refund does not reduce spending |
 | Auth verbs | Sign in / Create account / Sign out | Iniciar sesión / Crear cuenta / Cerrar sesión | Server 401 literals untouched |

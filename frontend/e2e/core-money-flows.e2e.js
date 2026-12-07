@@ -15,7 +15,7 @@ const labels = {
   amount: 'Amount',
   date: 'Date',
   category: 'Category',
-  food: 'Food',
+  food: 'Groceries',
   addExpense: 'Add expense',
   saveExpense: 'Save expense',
   expenseSaved: 'Expense saved.',
@@ -137,15 +137,16 @@ test('sets a budget limit', async ({ page, request }, testInfo) => {
   await page.getByRole('button', { name: labels.addBudget, exact: true }).click()
   // One limit per category and month: a retry picks the next default category, so a limit
   // saved by the failed first attempt cannot make the retry fail.
-  const category = ['Food', 'Transport', 'Bills', 'Entertainment'][testInfo.retry] ?? labels.food
-  await page.getByRole('combobox', { name: labels.category, exact: true }).selectOption({ label: category })
+  const options = [[labels.food, 'food'], ['Transport', 'transport'], ['Bills', 'bills'], ['Entertainment', 'entertainment']]
+  const [optionLabel, category] = options[testInfo.retry] ?? options[0]
+  await page.getByRole('combobox', { name: labels.category, exact: true }).selectOption({ label: optionLabel })
   await page.getByLabel(labels.monthlyLimit, { exact: true }).fill('200.00')
   await page.getByRole('button', { name: labels.saveLimit, exact: true }).click()
 
   await expect(page.getByText(labels.budgetSaved)).toBeVisible()
 
   const limits = await apiGet(request, token, `/api/budgetlimits?monthYear=${monthYear}`)
-  const saved = limits.filter((limit) => limit.category.toLowerCase() === category.toLowerCase())
+  const saved = limits.filter((limit) => limit.category.toLowerCase() === category)
   expect(saved).toHaveLength(1)
   expect(Number(saved[0].limitAmount)).toBe(200)
 })
