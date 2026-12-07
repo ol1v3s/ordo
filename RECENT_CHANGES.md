@@ -24,6 +24,13 @@ the permanent, complete archive.
 
 ## History
 
+### 2026-12-07 — Food category now reads Groceries
+
+[Issue #375](https://github.com/OL1V3S/ordo/issues/375) · [PR #376](https://github.com/OL1V3S/ordo/pull/376)
+
+- Web and iPhone show the built-in `food` category as "Groceries" (Spanish "Supermercado").
+- Label only: the stored value stays `food`, so data, budgets and search are unchanged.
+
 ### 2026-12-07 — Link a transaction from a due recurring expense
 
 [Issue #368](https://github.com/OL1V3S/ordo/issues/368)
@@ -156,10 +163,3 @@ the permanent, complete archive.
 
 - Registering with an email that already has an account returns the same `200` (or `503` when email fails) as a new registration. The owner gets a fixed "someone tried to create an account" email (English/Spanish, plain sign-in and forgot-password links, no token); the account is never changed. Weak-password `400` errors are unchanged.
 - New in-memory registration limiter (global and per email, code defaults, no new settings) runs before the account check and returns the same `429` for everyone. Web and iOS now show "Too many requests" for it.
-
-### 2026-10-24 — Access tokens: issuer and audience claims (phase 1)
-
-[Issue #301](https://github.com/OL1V3S/ordo/issues/301)
-
-- Every access token now carries `iss = ordo-api` and `aud = ordo-clients`; claims, lifetime and algorithm are otherwise unchanged.
-- Validation stays off in this phase, so existing tokens keep working; phase 2 enables it after older tokens expire. No client, config or schema change.
