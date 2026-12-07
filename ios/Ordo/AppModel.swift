@@ -19,6 +19,7 @@ final class AppModel {
     let budgetsModel: BudgetsViewModel
     let paychecksModel: PaychecksViewModel
     let recurringModel: RecurringViewModel
+    let commitmentLinkModel: LinkCommitmentPaymentViewModel
     let reportsModel: ReportsViewModel
     let importModel: ImportViewModel
     /// Tab and Plan section selection live here so Home can open Recurring expenses.
@@ -82,6 +83,14 @@ final class AppModel {
             language: currentLanguage,
             deviceLocale: deviceLocale)
         recurringModel = recurring
+        commitmentLinkModel = LinkCommitmentPaymentViewModel(
+            service: SessionRecurringService(session: session, api: api),
+            readDue: { [home, recurring] in
+                await home.refresh()
+                await recurring.refreshIfLoaded()
+                if case .loaded(let snapshot) = home.phase { return snapshot.commitmentDue }
+                return nil
+            })
         let importer = ImportViewModel(
             service: SessionImportService(session: session, api: api),
             // A confirmed import (or an unknown one: expenses may exist) adds expenses and deposits everywhere.
@@ -137,6 +146,10 @@ final class AppModel {
             language: currentLanguage,
             deviceLocale: deviceLocale)
         mutationModel = mutation
+        commitmentLinkModel.isOtherBusy = { [capture, mutation, budgets, paychecks, recurring, importer] in
+            capture.phase != .idle || capture.isSheetPresented || mutation.isSubmitting || budgets.isWriting
+                || paychecks.isWriting || paychecks.isSheetPresented || recurring.isWriting || importer.isWriting
+        }
         // One write at a time across the app: a budget save or delete waits for a capture save or a
         // Transactions edit or delete, and the other way round.
         budgets.setOtherWriteInFlight { [capture, mutation, paychecks, recurring, importer] in
@@ -161,7 +174,7 @@ final class AppModel {
     /// its way to the server. Add expense, Add deposit and a waiting save's Retry wait for it.
     var isWriteInFlight: Bool {
         captureModel.phase == .saving || mutationModel.isSubmitting || budgetsModel.isWriting
-            || paychecksModel.isWriting || recurringModel.isWriting || importModel.isWriting
+            || paychecksModel.isWriting || recurringModel.isWriting || importModel.isWriting || commitmentLinkModel.isWriting
     }
 
     /// Home's "Review recurring expenses": Plan, Recurring expenses, scrolled to Changes to review.
@@ -221,7 +234,7 @@ final class AppModel {
             || mutationModel.isSheetPresented || mutationModel.phase == .confirmingDelete
             || budgetsModel.isSheetPresented || budgetsModel.deleteTarget != nil
             || paychecksModel.isSheetPresented || paychecksModel.endTarget != nil || paychecksModel.removeTarget != nil
-            || recurringModel.isSheetPresented || recurringModel.endTarget != nil || recurringModel.changeEndTarget != nil
+            || commitmentLinkModel.isSheetPresented || recurringModel.isSheetPresented || recurringModel.endTarget != nil || recurringModel.changeEndTarget != nil
             || isConfirmingSignOut
     }
 
@@ -290,6 +303,7 @@ final class AppModel {
                     self.budgetsModel.reset()
                     self.paychecksModel.reset()
                     self.recurringModel.reset()
+                    self.commitmentLinkModel.signOutReset()
                     self.reportsModel.reset()
                     self.importModel.reset()
                     self.mutationModel.invalidate()
@@ -306,6 +320,7 @@ final class AppModel {
                     self.budgetsModel.reset()
                     self.paychecksModel.reset()
                     self.recurringModel.reset()
+                    self.commitmentLinkModel.signOutReset()
                     self.reportsModel.reset()
                     self.importModel.reset()
                     self.mutationModel.invalidate()

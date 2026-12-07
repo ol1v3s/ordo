@@ -391,13 +391,27 @@ struct OrdoAPI: Sendable {
         try await commitmentWrite(method: "PUT", path: "api/commitments/\(id)", accessToken: accessToken, body: body)
     }
 
+    func commitmentPaymentCandidates(accessToken: String, id: String, slotAnchor: String) async throws -> Data {
+        try await get("api/commitments/\(id)/payment-candidates?slotAnchor=\(slotAnchor)", accessToken: accessToken)
+    }
+
+    /// `201` linked, `200` already linked (a repeat of the same bytes is safe).
+    func linkCommitmentPayment(accessToken: String, id: String, body: Data) async throws {
+        try await commitmentWrite(method: "POST", path: "api/commitments/\(id)/payments", accessToken: accessToken, body: body)
+    }
+
+    /// `204`, idempotent.
+    func unlinkCommitmentPayment(accessToken: String, id: String, expenseId: Int) async throws {
+        try await commitmentWrite(method: "DELETE", path: "api/commitments/\(id)/payments/\(expenseId)", accessToken: accessToken, body: Data())
+    }
+
     /// `200`, `201` and `204` are applied (the body is not needed: the lists are read again). `400`,
     /// `404`, `409` and `422` are definitive refusals (the server rolled back); everything else
     /// (a `5xx` included) is an unknown outcome left to the caller.
     private func commitmentWrite(method: String, path: String, accessToken: String, body: Data) async throws {
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = method
-        request.httpBody = body
+        if !body.isEmpty { request.httpBody = body }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")

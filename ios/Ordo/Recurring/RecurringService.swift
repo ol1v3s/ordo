@@ -58,3 +58,26 @@ struct SessionRecurringService: RecurringService {
         }
     }
 }
+
+extension SessionRecurringService: CommitmentPaymentService {
+    func candidates(commitmentId: String, slotAnchor: CalendarDate) async throws -> Data {
+        let api = self.api
+        return try await session.authorized { token in
+            try await api.commitmentPaymentCandidates(accessToken: token.value, id: commitmentId, slotAnchor: slotAnchor.isoString)
+        }
+    }
+
+    func link(commitmentId: String, body: Data) async throws {
+        let api = self.api
+        try await session.authorized { token in
+            try await api.linkCommitmentPayment(accessToken: token.value, id: commitmentId, body: body)
+        }
+    }
+
+    func unlink(commitmentId: String, expenseId: Int) async throws {
+        let api = self.api
+        try await session.authorized { token in
+            try await api.unlinkCommitmentPayment(accessToken: token.value, id: commitmentId, expenseId: expenseId)
+        }
+    }
+}

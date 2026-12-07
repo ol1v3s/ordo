@@ -18,7 +18,8 @@ struct MainTabView: View {
                          paychecks: model.paychecksModel,
                          isLinking: model.isLinkingPaycheck, linkUnavailable: model.linkUnavailable,
                          linkPaycheck: { item in Task { await model.linkPaycheck(profileId: item.profileId, anchor: item.anchorDate) } },
-                         dismissLinkUnavailable: { model.dismissLinkUnavailable() })
+                         dismissLinkUnavailable: { model.dismissLinkUnavailable() },
+                         commitmentLink: model.commitmentLinkModel)
             }
             Tab(l10n.string(.navigationDestinationsActivity), systemImage: "list.bullet.rectangle", value: AppTab.activity) {
                 TransactionsView(model: model.transactionsModel, mutation: model.mutationModel, importModel: model.importModel, l10n: l10n)
