@@ -79,7 +79,7 @@ describe("cash-flow components in Spanish", () => {
     const { unmount } = render(<CashFlowCategories data={data} />);
     const region = screen.getByRole("region", { name: "Dónde se gastó" });
     expect(region).toHaveTextContent("Ordenado por monto");
-    expect(within(region).getByRole("listitem")).toHaveTextContent("ComidaUSD 0.01 · No aplica");
+    expect(within(region).getByRole("listitem")).toHaveTextContent("SupermercadoUSD 0.01 · No aplica");
     unmount();
     render(<CashFlowCategories data={{ ...data, categories: [] }} />);
     expect(screen.getByText("No hay gastos registrados")).toBeInTheDocument();
@@ -168,7 +168,7 @@ describe("cash-flow components in Spanish", () => {
     data.categories = [{ category: "food", amountMinor: "10000" }, { category: "rent", amountMinor: "20000" }];
     render(<><CashFlowCategories data={data} /><CashFlowTrendChart data={data} /></>);
     expect(renderedDonut.options.plugins.title.text).toBe("Parte del gasto por categoría");
-    expect(renderedDonut.data.labels).toContain("Comida");
+    expect(renderedDonut.data.labels).toContain("Supermercado");
     expect(renderedDonut.options.plugins.tooltip.callbacks.label({ dataIndex: 1 })).toMatch(/USD\s100\.00\s·\s33\.3\s?%/);
     expect(renderedChart.data.datasets[3].label).toBe("Depósitos menos gastos");
   });

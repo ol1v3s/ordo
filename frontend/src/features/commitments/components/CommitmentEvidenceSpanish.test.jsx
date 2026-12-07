@@ -15,10 +15,10 @@ describe("commitment evidence fallbacks in Spanish", () => {
     ];
     const { container, rerender } = render(<CommitmentEvidence evidence={evidence} />);
     const categories = () => [...container.querySelectorAll("li > div > span:first-of-type")].map((node) => node.textContent.split(" · ")[1]);
-    expect(categories()).toEqual(["Comida", "Sin categoría", "Home Repair"]);
+    expect(categories()).toEqual(["Supermercado", "Sin categoría", "Home Repair"]);
     await act(async () => { await i18n.changeLanguage("en"); });
     rerender(<CommitmentEvidence evidence={evidence} />);
-    expect(categories()).toEqual(["Food", "Uncategorized", "Home Repair"]);
+    expect(categories()).toEqual(["Groceries", "Uncategorized", "Home Repair"]);
   });
 
   it("shows the Spanish unavailable-amount label instead of the English fallback", () => {

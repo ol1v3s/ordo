@@ -102,9 +102,9 @@ describe("Commitments page in Spanish", () => {
     }));
     renderPage();
     expect(within(card("Gym membership")).getByText(/^Servicios · /)).toBeInTheDocument();
-    expect(within(card("Rent")).getByText(/^Comida · /)).toBeInTheDocument();
+    expect(within(card("Rent")).getByText(/^Supermercado · /)).toBeInTheDocument();
     expect(within(card("Roof fund")).getByText(/^Home Repair · /)).toBeInTheDocument();
-    expect(screen.queryByText(/^(Bills|Food) · /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(Bills|Groceries) · /)).not.toBeInTheDocument();
   });
 
   it("renders the page, review links, and sections in Spanish with count-aware text and stable ids", () => {

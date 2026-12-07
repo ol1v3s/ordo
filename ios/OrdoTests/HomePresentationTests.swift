@@ -30,8 +30,8 @@ import Testing
 
     @Test func categoryMappingIsCaseInsensitiveAndTrimmed() {
         let en = L10n(language: .en), es = L10n(language: .es)
-        #expect(CategoryLabel.label(for: "Food", l10n: es) == "Comida")
-        #expect(CategoryLabel.label(for: " food ", l10n: en) == "Food")
+        #expect(CategoryLabel.label(for: "Food", l10n: es) == "Supermercado")
+        #expect(CategoryLabel.label(for: " food ", l10n: en) == "Groceries")
         #expect(CategoryLabel.label(for: nil, l10n: es) == "Sin categoría")
         #expect(CategoryLabel.label(for: "Coffee Beans", l10n: es) == "Coffee Beans")
     }

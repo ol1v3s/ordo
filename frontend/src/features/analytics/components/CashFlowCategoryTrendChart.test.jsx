@@ -20,7 +20,7 @@ describe("category trend chart", () => {
   it("stacks the categories so each month sums to its Spent, in donut palette order", () => {
     const data = cashFlowFixture();
     render(<CashFlowCategoryTrendChart data={data} />);
-    expect(renderedChart.data.datasets.map((set) => set.label)).toEqual(["Food", "Transport"]);
+    expect(renderedChart.data.datasets.map((set) => set.label)).toEqual(["Groceries", "Transport"]);
     expect(renderedChart.data.datasets.map((set) => set.backgroundColor)).toEqual(["#24776a", "#9b6525"]);
     expect(renderedChart.data.datasets[0].data).toEqual([0, 0, 0, 0, 0, 90]);
     renderedChart.data.datasets[0].data.forEach((value, index) => {
@@ -43,7 +43,7 @@ describe("category trend chart", () => {
     render(<CashFlowCategoryTrendChart data={cashFlowFixture()} />);
     const callbacks = renderedChart.options.plugins.tooltip.callbacks;
     expect(callbacks.title([{ dataIndex: 5 }])).toBe("August 2026");
-    expect(callbacks.label({ datasetIndex: 0, dataIndex: 5 })).toBe("Food: $90.00");
+    expect(callbacks.label({ datasetIndex: 0, dataIndex: 5 })).toBe("Groceries: $90.00");
     expect(callbacks.footer([{ dataIndex: 5 }])).toBe("Spent: $100.00");
   });
   it("provides a table with a Spent column equal to the trend table", () => {
@@ -51,7 +51,7 @@ describe("category trend chart", () => {
     const table = within(screen.getByText("View chart data").closest("details")).getByRole("table", { hidden: true });
     const rows = within(table).getAllByRole("row", { hidden: true });
     expect(rows).toHaveLength(7);
-    expect(rows[0]).toHaveTextContent("MonthFoodTransportSpent");
+    expect(rows[0]).toHaveTextContent("MonthGroceriesTransportSpent");
     expect(rows[6]).toHaveTextContent("August 2026$90.00$10.00$100.00");
   });
   it("shows the empty state when categories are missing", () => {

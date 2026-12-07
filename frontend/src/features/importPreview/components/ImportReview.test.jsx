@@ -515,7 +515,7 @@ describe('import results', () => {
     render(<ImportPreviewPanel importState={resultsState()} onViewActivity={vi.fn()} />)
     const list = screen.getByRole('region', { name: 'Rows saved from this review' })
     expect(within(list).getByText('Coffee')).toBeInTheDocument()
-    expect(within(list).getByText(/Expense · Aug 12, 2026 · Food · \$8\.50/)).toBeInTheDocument()
+    expect(within(list).getByText(/Expense · Aug 12, 2026 · Groceries · \$8\.50/)).toBeInTheDocument()
     expect(within(list).getByText(/Deposit · Aug 13, 2026 · \$100\.00/)).toBeInTheDocument()
     expect(within(list).getByText('Expenses saved: 1 · $8.50')).toBeInTheDocument()
     expect(within(list).getByText('Deposits saved: 1 · $100.00')).toBeInTheDocument()

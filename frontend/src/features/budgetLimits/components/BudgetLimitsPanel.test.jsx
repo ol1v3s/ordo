@@ -134,7 +134,7 @@ describe('budget hierarchy and truthful states', () => {
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} totalsByCategory={{ food: 95, bills: 125 }} />)
     expect(screen.getByLabelText('Budget month')).toHaveValue('2026-08')
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
-    const food = screen.getByRole('listitem', { name: 'Food budget' })
+    const food = screen.getByRole('listitem', { name: 'Groceries budget' })
     expect(within(food).getByText('Near limit')).toBeVisible()
     expect(within(food).getByRole('progressbar')).toHaveValue(95)
     const bills = screen.getByRole('listitem', { name: 'Bills budget' })
@@ -154,15 +154,15 @@ describe('budget hierarchy and truthful states', () => {
       budgetLimits={[{ id: 7, category: 'food', limitAmount: Number('9999999999999999') }]}
       totalsByCategory={{ food: '9999999999999999.99' }} />)
 
-    const food = screen.getByRole('listitem', { name: 'Food budget' })
+    const food = screen.getByRole('listitem', { name: 'Groceries budget' })
     expect(within(food).getByText('Exact limit unavailable')).toBeVisible()
     expect(within(food).queryByRole('progressbar')).not.toBeInTheDocument()
     expect(food).not.toHaveClass('budget-row--warning')
     expect(food).not.toHaveTextContent(/Over limit|Limit reached|Near limit|Within limit/)
     expect(food).toHaveTextContent('Exact comparison is unavailable')
 
-    await chooseRowAction(user, 'Edit Food budget')
-    expect(screen.getByLabelText('Monthly limit for Food')).toHaveValue('')
+    await chooseRowAction(user, 'Edit Groceries budget')
+    expect(screen.getByLabelText('Monthly limit for Groceries')).toHaveValue('')
     expect(screen.getByRole('button', { name: 'Save limit' })).toBeEnabled()
   })
   it.each([{ spendingLoading: true }, { spendingError: new Error('offline') }])('never renders zero spending or progress when the read is unavailable: %j', (state) => {
@@ -200,8 +200,8 @@ describe('budget hierarchy and truthful states', () => {
   it('keeps a draft visible through refresh failure, locks its month, and restores opener focus on cancel', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} />)
-    await chooseRowAction(user, 'Edit Food budget')
-    const input = screen.getByLabelText('Monthly limit for Food')
+    await chooseRowAction(user, 'Edit Groceries budget')
+    const input = screen.getByLabelText('Monthly limit for Groceries')
     await user.clear(input)
     await user.type(input, '123.45')
     expect(screen.getByLabelText('Budget month')).toBeDisabled()
@@ -238,14 +238,14 @@ describe('budget hierarchy and truthful states', () => {
     const upsertLimit = vi.fn(() => new Promise((resolve, reject) => { rejectSave = reject }))
     const refreshLimits = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} upsertLimit={upsertLimit} refreshLimits={refreshLimits} />)
-    await chooseRowAction(user, 'Edit Food budget')
+    await chooseRowAction(user, 'Edit Groceries budget')
     await user.click(screen.getByRole('button', { name: 'Save limit' }))
-    expect(screen.getByLabelText('Monthly limit for Food')).toBeDisabled()
+    expect(screen.getByLabelText('Monthly limit for Groceries')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
     expect(screen.getByLabelText('Budget month')).toBeDisabled()
     await act(async () => rejectSave(new Error('uncertain')))
     expect(screen.getByRole('alert')).toHaveTextContent('We couldn’t confirm the change')
-    expect(screen.getByLabelText('Monthly limit for Food')).toHaveValue('100.00')
+    expect(screen.getByLabelText('Monthly limit for Groceries')).toHaveValue('100.00')
     expect(screen.getByRole('button', { name: 'Save limit' })).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Refresh limits' }))
     expect(screen.getByRole('button', { name: 'Save limit' })).toBeDisabled()
@@ -256,19 +256,19 @@ describe('budget hierarchy and truthful states', () => {
   it('reports a known completed write separately from its failed refresh and clears that draft', async () => {
     const user = userEvent.setup()
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} upsertLimit={vi.fn().mockResolvedValue({ refreshFailed: true })} />)
-    await chooseRowAction(user, 'Edit Food budget')
+    await chooseRowAction(user, 'Edit Groceries budget')
     await user.click(screen.getByRole('button', { name: 'Save limit' }))
-    expect(screen.queryByLabelText('Monthly limit for Food')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Monthly limit for Groceries')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Budget limit saved. We couldn’t refresh the limits.')
-    expect(screen.getByRole('button', { name: 'Actions for Food budget' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Edit Food budget', hidden: true })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Actions for Groceries budget' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Edit Groceries budget', hidden: true })).toBeDisabled()
   })
   it('reports a completed delete with a failed refresh separately', async () => {
     const user = userEvent.setup()
     vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
     const deleteLimit = vi.fn().mockResolvedValue({ refreshFailed: true })
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} deleteLimit={deleteLimit} />)
-    await chooseRowAction(user, 'Delete Food budget')
+    await chooseRowAction(user, 'Delete Groceries budget')
     expect(deleteLimit).toHaveBeenCalledWith(1)
     expect(screen.getByRole('status')).toHaveTextContent(
       'Budget limit deleted. We couldn’t refresh the limits. Refresh limits before making another change.')
@@ -278,10 +278,10 @@ describe('budget hierarchy and truthful states', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     const deleteLimit = vi.fn().mockResolvedValue(undefined)
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} deleteLimit={deleteLimit} />)
-    await chooseRowAction(user, 'Delete Food budget')
+    await chooseRowAction(user, 'Delete Groceries budget')
     expect(deleteLimit).not.toHaveBeenCalled()
-    await chooseRowAction(user, 'Delete Food budget')
-    expect(confirm).toHaveBeenCalledWith('Delete budget limit for category "Food"?')
+    await chooseRowAction(user, 'Delete Groceries budget')
+    expect(confirm).toHaveBeenCalledWith('Delete budget limit for category "Groceries"?')
     expect(deleteLimit).toHaveBeenCalledWith(1)
   })
 })
@@ -351,12 +351,12 @@ describe('budgets declutter (slice 7)', () => {
     const { container } = render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} deleteLimit={deleteLimit} />)
     const panel = container.querySelector('.row-actions-menu__panel')
     expect(panel).not.toBeVisible()
-    const trigger = await openRowActions(user, 'Food')
+    const trigger = await openRowActions(user, 'Groceries')
     expect(panel).toBeVisible()
     await user.keyboard('{Escape}')
     expect(panel).not.toBeVisible()
     expect(trigger).toHaveFocus()
-    await chooseRowAction(user, 'Delete Food budget')
+    await chooseRowAction(user, 'Delete Groceries budget')
     expect(deleteLimit).not.toHaveBeenCalled()
     expect(trigger).toHaveFocus()
   })
@@ -364,7 +364,7 @@ describe('budgets declutter (slice 7)', () => {
   it('returns focus to the row menu trigger after editing from the menu and cancelling', async () => {
     const user = userEvent.setup()
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} />)
-    const trigger = await chooseRowAction(user, 'Edit Food budget')
+    const trigger = await chooseRowAction(user, 'Edit Groceries budget')
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
     await act(async () => { await new Promise((resolve) => requestAnimationFrame(resolve)) })
     expect(trigger).toHaveFocus()
@@ -373,7 +373,7 @@ describe('budgets declutter (slice 7)', () => {
   it('renders rows in API order inside the labelled category budgets list', () => {
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={limits} totalsByCategory={{ food: 95, bills: 125 }} />)
     const rows = within(screen.getByRole('list', { name: 'Category budgets' })).getAllByRole('listitem')
-    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Food budget', 'Bills budget', 'Zero budget'])
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Groceries budget', 'Bills budget', 'Zero budget'])
   })
   it('shows the reset date in the short style and groups large percentages', () => {
     render(<BudgetLimitsPanel {...baseProps} budgetLimits={[{ id: 1, category: 'food', limitAmount: 100 }]} totalsByCategory={{ food: 1234 }} />)
@@ -392,12 +392,12 @@ describe('category display labels (display only)', () => {
   ]
   const copy = {
     en: {
-      food: 'Food', bills: 'Bills', uncategorized: 'Uncategorized', custom: 'Home Repair',
+      food: 'Groceries', bills: 'Bills', uncategorized: 'Uncategorized', custom: 'Home Repair',
       card: (name) => `${name} budget`, edit: (name) => `Edit ${name} budget`, remove: (name) => `Delete ${name} budget`,
       limit: (name) => `Monthly limit for ${name}`, confirm: (name) => `Delete budget limit for category "${name}"?`,
     },
     es: {
-      food: 'Comida', bills: 'Servicios', uncategorized: 'Sin categoría', custom: 'Home Repair',
+      food: 'Supermercado', bills: 'Servicios', uncategorized: 'Sin categoría', custom: 'Home Repair',
       card: (name) => `Presupuesto de ${name}`, edit: (name) => `Editar presupuesto de ${name}`, remove: (name) => `Eliminar presupuesto de ${name}`,
       limit: (name) => `Límite mensual de ${name}`, confirm: (name) => `¿Eliminar el límite de presupuesto de la categoría "${name}"?`,
     },

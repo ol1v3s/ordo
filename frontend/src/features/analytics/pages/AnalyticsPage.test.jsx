@@ -47,7 +47,7 @@ describe("monthly spending insights page", () => {
     useCashFlow.mockImplementation((month) => loadedCashFlow(month));
     useExpenses.mockReturnValue({
       expenses: [
-        { id: 1, description: "Groceries", category: "food", amount: 90, date: "2026-08-02" },
+        { id: 1, description: "Weekly shop", category: "food", amount: 90, date: "2026-08-02" },
         { id: 2, description: "Train", category: "transport", amount: 10, date: "2026-08-03" },
         { id: 3, description: "Rent", category: "bills", amount: 75, date: "2026-07-02" },
       ],
@@ -91,7 +91,7 @@ describe("monthly spending insights page", () => {
 
     const breakdown = screen.getByRole("heading", { name: "Where it went" }).closest("section");
     const rows = within(breakdown).getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("Food");
+    expect(rows[0]).toHaveTextContent("Groceries");
     expect(rows[0]).toHaveTextContent("$90.00 · 90.0%");
     expect(rows[1]).toHaveTextContent("Transport");
 
@@ -100,7 +100,7 @@ describe("monthly spending insights page", () => {
     expect(screen.queryByText("Near Limit")).not.toBeInTheDocument();
 
     expect(openDetail("Change from the previous month")).toHaveTextContent("+$25.00");
-    expect(openDetail("Largest expenses")).toHaveTextContent("Groceries");
+    expect(openDetail("Largest expenses")).toHaveTextContent("Weekly shop");
     expect(screen.getByRole("link", { name: "View transactions" })).toHaveAttribute("href", "/transactions");
   });
 
@@ -113,7 +113,7 @@ describe("monthly spending insights page", () => {
       expect(button).toHaveAttribute("aria-expanded", "false");
       expect(panel).toHaveAttribute("hidden");
     });
-    expect(screen.getByText("Groceries")).not.toBeVisible();
+    expect(screen.getByText("Weekly shop")).not.toBeVisible();
     expect(container.querySelectorAll("summary h1, summary h2, summary h3, summary h4")).toHaveLength(0);
     expect(container.querySelector(".card")).toBeNull();
 

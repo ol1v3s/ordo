@@ -43,7 +43,7 @@ describe("ActivityTimeline", () => {
     expect(within(rows[0]).getByText("Expense")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Corner coffee")).toBeInTheDocument();
     expect(within(rows[0]).getByText("−$12.34")).toBeInTheDocument();
-    expect(within(rows[0]).getByText(/Food/)).toBeInTheDocument();
+    expect(within(rows[0]).getByText(/Groceries/)).toBeInTheDocument();
     expect(within(rows[0]).getByText("Sep 22, 2026").tagName).toBe("TIME");
     expect(within(rows[1]).getByText("Deposit")).toBeInTheDocument();
     expect(within(rows[1]).getByText("+$2,500.00")).toBeInTheDocument();
@@ -237,8 +237,8 @@ describe("ActivityTimeline", () => {
     expect(within(rows[0]).getByText("Gasto")).toBeInTheDocument();
     expect(within(rows[0]).getByText("Corner coffee")).toBeInTheDocument();
     expect(within(rows[0]).getByText("−USD 12.34")).toBeInTheDocument();
-    expect(within(rows[0]).getByText(/Comida/)).toBeInTheDocument();
-    expect(within(rows[0]).queryByText(/food/i)).not.toBeInTheDocument();
+    expect(within(rows[0]).getByText(/Supermercado/)).toBeInTheDocument();
+    expect(within(rows[0]).queryByText(/food|groceries/i)).not.toBeInTheDocument();
     expect(within(rows[1]).getByText("Depósito")).toBeInTheDocument();
     expect(within(rows[1]).getByText(/Vinculado a un pago de nómina/)).toBeInTheDocument();
     expect(within(rows[1]).getByText("+USD 2,500.00")).toBeInTheDocument();

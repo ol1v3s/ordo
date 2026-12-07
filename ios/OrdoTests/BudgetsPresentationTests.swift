@@ -31,8 +31,8 @@ private func card(_ presenter: BudgetsPresenter = english, used: BudgetSpending.
     // MARK: Names
 
     @Test func knownCategoriesAreLocalizedWhateverTheirCaseAndPadding() {
-        #expect(english.categoryName("food") == "Food" && spanish.categoryName("food") == "Comida")
-        #expect(english.categoryName(" FOOD ") == "Food")
+        #expect(english.categoryName("food") == "Groceries" && spanish.categoryName("food") == "Supermercado")
+        #expect(english.categoryName(" FOOD ") == "Groceries")
         #expect(english.categoryName("Bills") == "Bills" && spanish.categoryName("bills") == "Servicios")
         #expect(english.categoryName("other") == "Other" && spanish.categoryName("other") == "Otra")
         #expect(english.categoryName("uncategorized") == "Uncategorized" && spanish.categoryName("uncategorized") == "Sin categoría")
@@ -66,12 +66,12 @@ private func card(_ presenter: BudgetsPresenter = english, used: BudgetSpending.
 
     @Test func aWithinLimitCardSaysEverythingTheWebSays() {
         let result = card(used: .cents(5_000), limit: "200.00")
-        #expect(result.name == "Food" && result.statusText == "Within limit")
+        #expect(result.name == "Groceries" && result.statusText == "Within limit")
         #expect(result.usedText == "$50.00" && result.usedOfText == "used of $200.00")
         #expect(result.percentUsedText == "25% used" && result.barTenths == 250 && result.note == nil && !result.warning)
-        #expect(result.progressLabel == "Food budget used")
+        #expect(result.progressLabel == "Groceries budget used")
         #expect(result.progressValue == "$50.00 used of $200.00, 25%")
-        #expect(result.accessibilityLabel == "Food budget, Within limit, $50.00 used of $200.00, 25%")
+        #expect(result.accessibilityLabel == "Groceries budget, Within limit, $50.00 used of $200.00, 25%")
     }
 
     @Test func anOverLimitCardShowsThePercentUncappedAndTheBarFull() {
@@ -91,7 +91,7 @@ private func card(_ presenter: BudgetsPresenter = english, used: BudgetSpending.
         #expect(result.statusText == "Zero limit (no spending)" && result.warning)
         #expect(result.note == "No percentage for a zero limit." && result.percentUsedText == nil && result.barTenths == nil)
         #expect(result.usedOfText == "used of $0.00")
-        #expect(result.accessibilityLabel == "Food budget, Zero limit (no spending), $0.00 used of $0.00, No percentage for a zero limit.")
+        #expect(result.accessibilityLabel == "Groceries budget, Zero limit (no spending), $0.00 used of $0.00, No percentage for a zero limit.")
     }
 
     @Test func anUnreadableAmountSaysUnavailableAndExplainsTheComparison() {
@@ -113,10 +113,10 @@ private func card(_ presenter: BudgetsPresenter = english, used: BudgetSpending.
 
     @Test func theSpanishCardFollowsTheGlossary() {
         let result = card(spanish, used: .cents(5_000), limit: "200.00")
-        #expect(result.name == "Comida" && result.statusText == "Dentro del límite")
+        #expect(result.name == "Supermercado" && result.statusText == "Dentro del límite")
         #expect(result.usedOfText.hasPrefix("usado de ") && result.usedOfText.contains("USD") && result.usedOfText.contains("200.00"))
         #expect(result.percentUsedText == "25% usado")
-        #expect(result.accessibilityLabel.hasPrefix("Presupuesto de Comida, Dentro del límite"))
+        #expect(result.accessibilityLabel.hasPrefix("Presupuesto de Supermercado, Dentro del límite"))
     }
 
     // MARK: Messages
@@ -134,8 +134,8 @@ private func card(_ presenter: BudgetsPresenter = english, used: BudgetSpending.
     }
 
     @Test func theDeleteConfirmationNamesTheCategory() {
-        #expect(english.confirmDeleteTitle(food()) == "Delete budget limit for category \"Food\"?")
-        #expect(spanish.confirmDeleteTitle(food()) == "¿Eliminar el límite de presupuesto de la categoría \"Comida\"?")
+        #expect(english.confirmDeleteTitle(food()) == "Delete budget limit for category \"Groceries\"?")
+        #expect(spanish.confirmDeleteTitle(food()) == "¿Eliminar el límite de presupuesto de la categoría \"Supermercado\"?")
         let custom = BudgetFixtures.row(id: 3, category: "pet care", limit: "1.00")
         #expect(english.confirmDeleteTitle(custom).contains("\"Pet Care\""))
     }
@@ -143,19 +143,19 @@ private func card(_ presenter: BudgetsPresenter = english, used: BudgetSpending.
     @Test func monthAndCategoryAppearInTheFormAndStatusCopy() {
         let october = BudgetMonth(year: 2026, month: 10)!
         #expect(english.formHeading(.add) == "Add category budget")
-        #expect(english.formHeading(.edit(food())) == "Edit Food budget")
+        #expect(english.formHeading(.edit(food())) == "Edit Groceries budget")
         #expect(english.forMonth(october) == "For October 2026")
         #expect(spanish.forMonth(october) == "Para octubre de 2026")
-        #expect(english.limitFieldLabel(.edit(food())) == "Monthly limit for Food" && english.limitFieldLabel(.add) == "Monthly limit")
+        #expect(english.limitFieldLabel(.edit(food())) == "Monthly limit for Groceries" && english.limitFieldLabel(.add) == "Monthly limit")
         #expect(english.taskNote(month: october) == "Finish or cancel this October 2026 budget before changing months.")
         #expect(english.limitsError(month: october) == "We couldn’t load budget limits for October 2026. Refresh limits to try again.")
     }
 
     @Test func rowActionsAreNamedAfterTheCategory() {
-        #expect(english.editActionLabel(food()) == "Edit Food budget")
-        #expect(english.deleteActionLabel(food()) == "Delete Food budget")
-        #expect(english.actionsLabel(food()) == "Actions for Food budget")
-        #expect(spanish.editActionLabel(food()) == "Editar presupuesto de Comida")
+        #expect(english.editActionLabel(food()) == "Edit Groceries budget")
+        #expect(english.deleteActionLabel(food()) == "Delete Groceries budget")
+        #expect(english.actionsLabel(food()) == "Actions for Groceries budget")
+        #expect(spanish.editActionLabel(food()) == "Editar presupuesto de Supermercado")
     }
 
     @Test func theDeletingLabelReusesTheWebCatalogKey() {

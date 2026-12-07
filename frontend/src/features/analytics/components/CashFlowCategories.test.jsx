@@ -22,7 +22,7 @@ describe("cash-flow category ranking", () => {
     regions.forEach((region) => {
       const heading = within(region).getByRole("heading", { level: 2, name: "Where it went" });
       expect(region).toHaveAttribute("aria-labelledby", heading.id);
-      expect(within(region).getByRole("listitem")).toHaveTextContent("Food$0.01 · Not applicable");
+      expect(within(region).getByRole("listitem")).toHaveTextContent("Groceries$0.01 · Not applicable");
       expect(region.querySelector(".analytics-bar > span")).toHaveStyle({ width: "0%" });
     });
   });

@@ -40,7 +40,7 @@ describe("Analytics page in Spanish", () => {
     useCashFlow.mockImplementation((month) => loadedCashFlow(month));
     useExpenses.mockReturnValue({
       expenses: [
-        { id: 1, description: "Groceries", category: "food", amount: 90, date: "2026-08-02" },
+        { id: 1, description: "Weekly shop", category: "food", amount: 90, date: "2026-08-02" },
         { id: 2, description: "Train", category: "transport", amount: 10, date: "2026-08-03" },
         { id: 3, description: "Rent", category: "bills", amount: 75, date: "2026-07-02" },
       ],
@@ -75,8 +75,8 @@ describe("Analytics page in Spanish", () => {
     expect(summary).toHaveTextContent("Hasta el 14 de agosto de 2026");
     expect(summary).toHaveTextContent("USD 100.00");
     const rows = within(screen.getByRole("heading", { name: "Dónde se gastó" }).closest("section")).getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("Comida");
-    expect(rows[0]).not.toHaveTextContent("Food");
+    expect(rows[0]).toHaveTextContent("Supermercado");
+    expect(rows[0]).not.toHaveTextContent("Groceries");
     expect(rows[0]).toHaveTextContent("USD 90.00 · 90.0%");
     expect(screen.getAllByTestId("cash-flow-chart")[0]).toBeInTheDocument();
     expect(screen.queryByText("Reports")).not.toBeInTheDocument();
@@ -105,16 +105,16 @@ describe("Analytics page in Spanish", () => {
     expect(comparison).toHaveTextContent("Mayores aumentos");
     expect(comparison).toHaveTextContent("Mayores disminuciones");
     expect(comparison).toHaveTextContent("+33.3% desde USD 75.00");
-    expect(comparison).toHaveTextContent("Comida");
+    expect(comparison).toHaveTextContent("Supermercado");
     expect(comparison).toHaveTextContent("Transporte");
     expect(comparison).toHaveTextContent("Servicios");
-    expect(comparison).not.toHaveTextContent(/Food|Transport\b|Bills/);
+    expect(comparison).not.toHaveTextContent(/Groceries|Transport\b|Bills/);
 
     const largest = openDetail("Gastos más grandes");
     expect(largest).toHaveTextContent("Los cinco principales");
-    expect(largest).toHaveTextContent("Groceries");
-    expect(largest).toHaveTextContent("Comida");
-    expect(largest).not.toHaveTextContent("Food");
+    expect(largest).toHaveTextContent("Weekly shop");
+    expect(largest).toHaveTextContent("Supermercado");
+    expect(largest).not.toHaveTextContent("Groceries");
     expect(within(largest).getByRole("link", { name: "Ver movimientos" })).toHaveAttribute("href", "/transactions");
   });
 

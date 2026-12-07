@@ -89,7 +89,7 @@ every Home state except the first load. Each opens a sheet.
 - **Fields.** Expense: description, amount, date (defaults to today on the device calendar),
   category. Deposit: description, amount, date. A refund is recorded as a deposit.
 - **Categories** come from a fixed list as on the web (there is no category endpoint):
-  Uncategorized (default), Food, Transport, Bills, Entertainment and Other (custom text).
+  Uncategorized (default), Groceries, Transport, Bills, Entertainment and Other (custom text).
   A blank custom category sends `uncategorized`. The reserved value `other` is rejected on
   the phone and never sent. Descriptions keep their case.
 - **Exact money.** Amounts are typed in a locale-aware way and held as integer cents
@@ -213,7 +213,7 @@ with each category's monthly limit, as the web's Plan, Budgets page does. It is 
   partial sum is never shown. An expense with a blank or whitespace-only category (never aliased to
   "Uncategorized") makes every row's spending "Exact spending unavailable" for that month, with the same
   retry, as Home's budget family does for the same data.
-- **Add and Edit.** Add chooses Food, Transport, Bills, Entertainment or Other (custom text, trimmed,
+- **Add and Edit.** Add chooses Groceries, Transport, Bills, Entertainment or Other (custom text, trimmed,
   whitespace collapsed, lowercased, at most 100 characters; blank sends `uncategorized`; `other` is
   rejected and never sent) and a monthly limit for the selected month. Edit changes only the limit and
   sends the stored category verbatim, so the upsert key still matches the row. A row whose stored
