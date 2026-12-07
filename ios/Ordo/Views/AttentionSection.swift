@@ -12,6 +12,7 @@ struct AttentionSection: View {
     var linkPaycheck: (PaycheckAttentionItem) -> Void = { _ in }
     var commitmentDue: CommitmentDueState = .absent
     var confirmCommitment: (CommitmentDueItem) -> Void = { _ in }
+    var linkCommitment: (CommitmentDueItem) -> Void = { _ in }
 
     var body: some View {
         if HomePresenter.showsAttention(state, paycheckAttention, commitmentDue) { section }
@@ -47,6 +48,10 @@ struct AttentionSection: View {
                             .buttonStyle(OrdoSecondaryButtonStyle(fullWidth: false))
                             .disabled(!linkEnabled)
                             .accessibilityLabel(Text(verbatim: presenter.l10n.string(.homeAttentionRecordFor, item.name)))
+                        Button { linkCommitment(item) } label: { Text(verbatim: presenter.l10n.string(.homeAttentionLink)) }
+                            .buttonStyle(OrdoSecondaryButtonStyle(fullWidth: false))
+                            .disabled(!linkEnabled)
+                            .accessibilityLabel(Text(verbatim: presenter.l10n.string(.homeLinkPaymentFor, item.name)))
                     }
                 } else {
                     rowContent(row)

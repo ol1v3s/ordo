@@ -288,7 +288,7 @@ public sealed class CommitmentsApiTests
     }
 
     [Fact]
-    public async Task Recorded_payment_rows_are_excluded_from_evidence_and_change_nothing_in_change_reads()
+    public async Task Recorded_payment_rows_are_excluded_from_evidence_and_fill_their_slot_in_change_reads()
     {
         var clock = new FixedCommitmentTimeProvider(new DateTimeOffset(2026, 8, 29, 12, 0, 0, TimeSpan.Zero));
         await using var app = new ClockedCommitmentFinancialApiTestApplication(clock);
@@ -321,8 +321,10 @@ public sealed class CommitmentsApiTests
         var evidenceIds = commitment.GetProperty("evidence").EnumerateArray()
             .Select(value => value.GetProperty("expenseId").GetInt32()).ToArray();
         Assert.Equal(confirmation.Select(value => value.Id), evidenceIds);
-        Assert.Equal(beforeChanges,
+        Assert.NotEqual(beforeChanges,
             (await owner.Client.GetFromJsonAsync<JsonElement>("/api/commitment-changes")).ToString());
+        var missing = ChangeFor(await GetChangesAsync(owner.Client), commitmentId).GetProperty("missing");
+        Assert.Empty(missing.GetProperty("missedSlotAnchors").EnumerateArray());
     }
 
     [Fact]
@@ -1032,6 +1034,181 @@ public sealed class CommitmentsApiTests
             Assert.Equal(expense.Amount, persisted!.Amount);
             Assert.Equal(expense.Description, persisted.Description);
         }
+    }
+
+    [Fact]
+    public async Task Payment_candidates_list_only_eligible_unclaimed_owner_expenses_nearest_first()
+    {
+        var (app, owner, commitmentId, confirmation) = await SeedDuePaymentAsync("payment-candidates@example.com");
+        await using var _ = app;
+        using var __ = owner;
+        var near = await app.SeedExpenseAsync(owner.Id, "CARD 1", 12m, new DateOnly(2026, 8, 9), "misc");
+        var today = await app.SeedExpenseAsync(owner.Id, "CARD 2", 10m, new DateOnly(2026, 8, 12), "misc");
+        var after = await app.SeedExpenseAsync(owner.Id, "CARD 3", 10m, new DateOnly(2026, 8, 11), "misc");
+        await app.SeedExpenseAsync(owner.Id, "future", 10m, new DateOnly(2026, 8, 13), "misc");
+        await app.SeedExpenseAsync(owner.Id, "old", 10m, new DateOnly(2026, 7, 9), "misc");
+        await app.SeedExpenseAsync(owner.Id, "outside", 10m, new DateOnly(2026, 8, 3), "misc");
+        using var other = await app.CreateAuthenticatedUserAsync("payment-candidates-other@example.com");
+        await app.SeedExpenseAsync(other.Id, "theirs", 10m, new DateOnly(2026, 8, 10), "misc");
+
+        var response = await owner.Client.GetFromJsonAsync<JsonElement>(
+            $"/api/commitments/{commitmentId}/payment-candidates?slotAnchor=2026-08-10");
+        Assert.Equal("2026-08-10", response.GetProperty("slotAnchor").GetString());
+        var candidates = response.GetProperty("candidates").EnumerateArray().ToArray();
+        Assert.Equal([after.Id, near.Id, today.Id], candidates.Select(value => value.GetProperty("expenseId").GetInt32()));
+        Assert.False(candidates[1].GetProperty("isAmountExpected").GetBoolean());
+        Assert.True(candidates[0].GetProperty("isAmountExpected").GetBoolean());
+        Assert.Equal("12.00", candidates[1].GetProperty("amount").GetString());
+        Assert.DoesNotContain(owner.Id, response.ToString(), StringComparison.Ordinal);
+
+        await AssertProblemAsync(await owner.Client.GetAsync(
+            $"/api/commitments/{commitmentId}/payment-candidates?slotAnchor=2026-09-10"), 409, "payment_slot_unavailable");
+        await AssertProblemAsync(await owner.Client.GetAsync(
+            $"/api/commitments/{commitmentId}/payment-candidates"), 400, "payment_request_invalid");
+        await AssertProblemAsync(await other.Client.GetAsync(
+            $"/api/commitments/{commitmentId}/payment-candidates?slotAnchor=2026-08-10"), 404, "commitment_not_found");
+
+        Assert.Equal(HttpStatusCode.Created, (await LinkAsync(owner.Client, commitmentId, near.Id)).StatusCode);
+        await AssertProblemAsync(await owner.Client.GetAsync(
+            $"/api/commitments/{commitmentId}/payment-candidates?slotAnchor=2026-08-10"), 409, "payment_slot_unavailable");
+        var candidateRead = (await owner.Client.GetFromJsonAsync<JsonElement>("/api/commitment-candidates")).ToString();
+        Assert.DoesNotContain($"\"expenseId\":{near.Id},", candidateRead, StringComparison.Ordinal);
+        Assert.Equal(confirmation.Select(value => value.Id), (await owner.Client.GetFromJsonAsync<JsonElement>("/api/commitments"))
+            .EnumerateArray().Single().GetProperty("evidence").EnumerateArray()
+            .Select(value => value.GetProperty("expenseId").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Linking_a_payment_is_owner_scoped_retry_safe_and_fails_closed()
+    {
+        var (app, owner, commitmentId, confirmation) = await SeedDuePaymentAsync("payment-link@example.com");
+        await using var _ = app;
+        using var __ = owner;
+        var chosen = await app.SeedExpenseAsync(owner.Id, "CARD 1", 10m, new DateOnly(2026, 8, 11), "misc");
+        var second = await app.SeedExpenseAsync(owner.Id, "CARD 2", 10m, new DateOnly(2026, 8, 9), "misc");
+        var future = await app.SeedExpenseAsync(owner.Id, "CARD 3", 10m, new DateOnly(2026, 8, 13), "misc");
+        using var other = await app.CreateAuthenticatedUserAsync("payment-link-other@example.com");
+        var theirs = await app.SeedExpenseAsync(other.Id, "theirs", 10m, new DateOnly(2026, 8, 10), "misc");
+
+        await AssertProblemAsync(await other.Client.PostAsJsonAsync($"/api/commitments/{commitmentId}/payments",
+            new { expenseId = chosen.Id, slotAnchor = "2026-08-10" }), 404, "commitment_not_found");
+        await AssertProblemAsync(await owner.Client.PostAsJsonAsync($"/api/commitments/{commitmentId}/payments",
+            new { slotAnchor = "2026-08-10" }), 400, "payment_request_invalid");
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, theirs.Id), 409, "payment_expense_unavailable");
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, 999999), 409, "payment_expense_unavailable");
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, confirmation[0].Id), 409, "payment_expense_unavailable");
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, future.Id), 400, "payment_date_invalid");
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, chosen.Id, "2026-07-10"), 409, "payment_slot_unavailable");
+
+        var created = await LinkAsync(owner.Client, commitmentId, chosen.Id);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(owner.Id, body, StringComparison.Ordinal);
+        var retry = await LinkAsync(owner.Client, commitmentId, chosen.Id);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        Assert.True((await retry.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("alreadyLinked").GetBoolean());
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, chosen.Id, "2026-09-10"), 409, "payment_expense_unavailable");
+        await AssertProblemAsync(await LinkAsync(owner.Client, commitmentId, second.Id), 409, "payment_slot_unavailable");
+
+        using (var scope = app.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+            var link = await context.CommitmentOccurrences.AsNoTracking().SingleAsync(value => value.ExpenseId == chosen.Id);
+            Assert.Equal(CommitmentOccurrenceKind.RecordedPayment, link.Kind);
+            Assert.Equal(new DateOnly(2026, 8, 10), link.SlotAnchor);
+        }
+
+        var paused = await SeedCommitmentAsync(app, owner.Id,
+            [await app.SeedExpenseAsync(owner.Id, "gym", 5m, new DateOnly(2026, 6, 12), "health"),
+             await app.SeedExpenseAsync(owner.Id, "gym", 5m, new DateOnly(2026, 7, 12), "health")],
+            name: "Gym", category: "health", expectedDay: 12, expectedAmount: 5m, lifecycle: CommitmentLifecycle.Paused);
+        await AssertProblemAsync(await LinkAsync(owner.Client, paused, second.Id, "2026-08-12"), 409, "commitment_not_active");
+    }
+
+    [Fact]
+    public async Task Unlink_removes_only_payment_links_and_never_shows_ownership()
+    {
+        var (app, owner, commitmentId, confirmation) = await SeedDuePaymentAsync("payment-unlink@example.com");
+        await using var _ = app;
+        using var __ = owner;
+        var chosen = await app.SeedExpenseAsync(owner.Id, "CARD 1", 10m, new DateOnly(2026, 8, 11), "misc");
+        using var other = await app.CreateAuthenticatedUserAsync("payment-unlink-other@example.com");
+        var theirs = await app.SeedExpenseAsync(other.Id, "theirs", 10m, new DateOnly(2026, 8, 10), "misc");
+        Assert.Equal(HttpStatusCode.Created, (await LinkAsync(owner.Client, commitmentId, chosen.Id)).StatusCode);
+
+        await AssertProblemAsync(await other.Client.DeleteAsync($"/api/commitments/{commitmentId}/payments/{chosen.Id}"),
+            404, "commitment_not_found");
+        await AssertProblemAsync(await owner.Client.DeleteAsync($"/api/commitments/{commitmentId}/payments/{confirmation[0].Id}"),
+            409, "payment_link_protected");
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await owner.Client.DeleteAsync($"/api/commitments/{commitmentId}/payments/{theirs.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await owner.Client.DeleteAsync($"/api/commitments/{commitmentId}/payments/999999")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await owner.Client.DeleteAsync($"/api/commitments/{commitmentId}/payments/{chosen.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await owner.Client.DeleteAsync($"/api/commitments/{commitmentId}/payments/{chosen.Id}")).StatusCode);
+
+        using var scope = app.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+        Assert.Equal(confirmation.Select(value => value.Id).Order(),
+            await context.CommitmentOccurrences.Select(value => value.ExpenseId).OrderBy(value => value).ToListAsync());
+        Assert.True(await context.Expenses.AnyAsync(value => value.Id == chosen.Id));
+        var candidates = await owner.Client.GetFromJsonAsync<JsonElement>(
+            $"/api/commitments/{commitmentId}/payment-candidates?slotAnchor=2026-08-10");
+        Assert.Contains(chosen.Id, candidates.GetProperty("candidates").EnumerateArray()
+            .Select(value => value.GetProperty("expenseId").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Editing_a_linked_expense_keeps_the_link_and_bumps_its_evidence_revision()
+    {
+        var (app, owner, commitmentId, _) = await SeedDuePaymentAsync("payment-edit@example.com");
+        await using var ___ = app;
+        using var __ = owner;
+        var chosen = await app.SeedExpenseAsync(owner.Id, "CARD 1", 10m, new DateOnly(2026, 8, 11), "misc");
+        Assert.Equal(HttpStatusCode.Created, (await LinkAsync(owner.Client, commitmentId, chosen.Id)).StatusCode);
+
+        var edit = await owner.Client.PutAsJsonAsync($"/api/expenses/{chosen.Id}", new
+        {
+            id = chosen.Id,
+            description = "CARD 1",
+            amount = 11.5m,
+            date = "2026-08-11",
+            category = "misc"
+        });
+        Assert.Equal(HttpStatusCode.NoContent, edit.StatusCode);
+
+        using var scope = app.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+        Assert.NotEqual(chosen.CommitmentEvidenceRevision,
+            (await context.Expenses.AsNoTracking().SingleAsync(value => value.Id == chosen.Id)).CommitmentEvidenceRevision);
+        Assert.True(await context.CommitmentOccurrences.AnyAsync(value =>
+            value.ExpenseId == chosen.Id && value.Kind == CommitmentOccurrenceKind.RecordedPayment));
+    }
+
+    private static async Task<(ClockedCommitmentFinancialApiTestApplication App, TestUser Owner, Guid CommitmentId, Expense[] Confirmation)>
+        SeedDuePaymentAsync(string email)
+    {
+        var clock = new FixedCommitmentTimeProvider(new DateTimeOffset(2026, 8, 12, 12, 0, 0, TimeSpan.Zero));
+        var app = new ClockedCommitmentFinancialApiTestApplication(clock);
+        var owner = await app.CreateAuthenticatedUserAsync(email);
+        Expense[] confirmation =
+        [
+            await app.SeedExpenseAsync(owner.Id, "membership", 10m, new DateOnly(2026, 6, 10), "bills"),
+            await app.SeedExpenseAsync(owner.Id, "membership", 10m, new DateOnly(2026, 7, 10), "bills")
+        ];
+        return (app, owner, await SeedCommitmentAsync(app, owner.Id, confirmation), confirmation);
+    }
+
+    private static Task<HttpResponseMessage> LinkAsync(HttpClient client, Guid commitmentId, int expenseId, string slotAnchor = "2026-08-10") =>
+        client.PostAsJsonAsync($"/api/commitments/{commitmentId}/payments", new { expenseId, slotAnchor });
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, int status, string code)
+    {
+        Assert.Equal(status, (int)response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(code, problem.GetProperty("code").GetString());
     }
 
     private static async Task<List<BudgetPlanner.Models.Expense>> SeedMonthlyCandidateAsync(

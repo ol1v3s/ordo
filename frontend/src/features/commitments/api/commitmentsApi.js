@@ -18,5 +18,9 @@ export const commitmentsApi = {
   reconsiderChange: (id, dimension, fingerprint) =>
     client.post(`/api/commitment-changes/${id}/${dimension}/reconsider`, { fingerprint }),
   updateCommitment: (id, payload) => client.put(`/api/commitments/${id}`, payload),
+  getPaymentCandidates: (id, slotAnchor) =>
+    client.get(`/api/commitments/${id}/payment-candidates?slotAnchor=${encodeURIComponent(slotAnchor)}`),
+  linkPayment: (id, payload) => client.post(`/api/commitments/${id}/payments`, payload),
+  unlinkPayment: (id, expenseId) => client.delete(`/api/commitments/${id}/payments/${expenseId}`),
   updateLifecycle: (id, lifecycle) => client.patch(`/api/commitments/${id}/lifecycle`, { lifecycle }),
 };

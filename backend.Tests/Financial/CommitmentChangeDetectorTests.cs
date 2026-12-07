@@ -687,6 +687,152 @@ public sealed class CommitmentChangeDetectorTests
 
     // Golden fixture: Detect output and fingerprints must not change when the
     // due-slot rule shares the detector's preparation step (#365).
+    private const string PaymentFixtureSha256 = "8786CF4963BA569ECC0470521C6CEA63FE1410345FC29C2BA8E8511D26E9F7EC";
+
+    [Fact]
+    public void Recorded_payment_with_other_text_fills_its_slot_without_feeding_amount_or_timing()
+    {
+        var today = new DateOnly(2026, 4, 30);
+        var payment = Expense(50, new DateOnly(2026, 3, 18), 99m, "BANK TEXT 123", "misc");
+        var unlinked = Single(_detector.Detect(Owner, [Monthly()], [payment], today));
+        Assert.Equal(CommitmentChangeState.NotSeenRecently, unlinked.Missing.State);
+
+        var commitment = Monthly();
+        commitment.Occurrences.Add(Payment(payment));
+        var detection = Single(_detector.Detect(Owner, [commitment], [payment], today));
+        Assert.Empty(detection.Observations);
+        Assert.Equal([new DateOnly(2026, 4, 15)], detection.Missing.MissedSlotAnchors);
+        Assert.Equal(CommitmentChangeState.WithinExpectation, detection.Missing.State);
+        Assert.Equal(CommitmentChangeState.WithinExpectation, detection.Amount.State);
+        Assert.Equal(CommitmentChangeState.WithinExpectation, detection.Timing.State);
+        Assert.Empty(_detector.DetectDueSlots(Owner, [commitment], [payment], new DateOnly(2026, 3, 19)));
+    }
+
+    [Fact]
+    public void Amount_deviation_run_continues_across_a_paid_slot()
+    {
+        var commitment = Monthly();
+        var march = Expense(70, new DateOnly(2026, 3, 15), 12m);
+        var paid = Expense(71, new DateOnly(2026, 4, 16), 99m, "BANK TEXT", "misc");
+        var may = Expense(72, new DateOnly(2026, 5, 15), 12m);
+        commitment.Occurrences.Add(Payment(paid));
+
+        var detection = Single(_detector.Detect(Owner, [commitment], [march, paid, may], new DateOnly(2026, 5, 20)));
+
+        Assert.Equal(CommitmentChangeState.PossibleChange, detection.Amount.State);
+        Assert.Equal(2, detection.Amount.Evidence.Count);
+    }
+
+    [Fact]
+    public void Recorded_payment_plus_a_matching_expense_in_one_slot_is_ambiguous_and_not_missing()
+    {
+        var commitment = Monthly();
+        var payment = Expense(50, new DateOnly(2026, 3, 14), 10m, "BANK TEXT", "misc");
+        var matching = Expense(51, new DateOnly(2026, 3, 16), 10m);
+        commitment.Occurrences.Add(Payment(payment));
+        var detection = Single(_detector.Detect(Owner, [commitment], [payment, matching], new DateOnly(2026, 4, 30)));
+        Assert.Empty(detection.Observations);
+        Assert.Equal([new DateOnly(2026, 4, 15)], detection.Missing.MissedSlotAnchors);
+        Assert.Empty(_detector.DetectDueSlots(Owner, [commitment], [payment, matching], new DateOnly(2026, 3, 17)));
+    }
+
+    [Fact]
+    public void Recorded_payment_on_a_paused_or_ended_commitment_still_leaves_every_other_pool()
+    {
+        foreach (var lifecycle in new[] { CommitmentLifecycle.Paused, CommitmentLifecycle.Ended })
+        {
+            var inactive = Monthly(Guid.Parse("00000000-0000-0000-0000-0000000000aa"));
+            inactive.Lifecycle = lifecycle;
+            var active = Monthly(Guid.Parse("00000000-0000-0000-0000-0000000000bb"));
+            var linked = Expense(60, new DateOnly(2026, 3, 15), 10m);
+            var later = Expense(61, new DateOnly(2026, 3, 18), 10m);
+            inactive.Occurrences.Add(Payment(linked));
+            inactive.Occurrences.Add(Payment(later));
+
+            var detection = Single(_detector.Detect(Owner, [inactive, active], [linked], new DateOnly(2026, 3, 30)));
+            Assert.Empty(detection.Observations);
+            var due = Assert.Single(_detector.DetectDueSlots(
+                Owner, [inactive, active], [linked, later], new DateOnly(2026, 3, 16)));
+            Assert.Equal(active.Id, due.Commitment.Id);
+        }
+    }
+
+    [Fact]
+    public void Stale_payment_anchors_after_a_timing_change_are_ambiguous_and_fail_closed()
+    {
+        var commitment = Monthly();
+        var first = Expense(50, new DateOnly(2026, 3, 13), 10m, "bank a", "misc");
+        var second = Expense(51, new DateOnly(2026, 3, 17), 10m, "bank b", "misc");
+        commitment.Occurrences.Add(Payment(first, new DateOnly(2026, 3, 10)));
+        commitment.Occurrences.Add(Payment(second, new DateOnly(2026, 3, 20)));
+        var detection = Single(_detector.Detect(Owner, [commitment], [first, second], new DateOnly(2026, 4, 30)));
+        Assert.Empty(detection.Observations);
+        Assert.Equal([new DateOnly(2026, 4, 15)], detection.Missing.MissedSlotAnchors);
+        Assert.Empty(_detector.DetectDueSlots(Owner, [commitment], [first, second], new DateOnly(2026, 3, 18)));
+    }
+
+    [Fact]
+    public void Recorded_payment_moved_after_today_drops_out_and_the_due_row_returns()
+    {
+        var commitment = Monthly();
+        var moved = Expense(50, new DateOnly(2026, 3, 20), 10m);
+        commitment.Occurrences.Add(Payment(moved, new DateOnly(2026, 3, 15)));
+        var due = Assert.Single(_detector.DetectDueSlots(Owner, [commitment], [moved], new DateOnly(2026, 3, 16)));
+        Assert.Equal(new DateOnly(2026, 3, 15), due.SlotAnchor);
+    }
+
+    [Fact]
+    public void Payment_window_accepts_only_dates_strictly_nearest_to_the_current_due_slot()
+    {
+        var commitment = Monthly();
+        commitment.WindowBeforeDays = 20;
+        commitment.WindowAfterDays = 20;
+        commitment.Occurrences = Confirmation(commitment, new DateOnly(2026, 1, 15));
+        var today = new DateOnly(2026, 3, 10);
+        var window = _detector.FindPaymentWindow(Owner, [commitment], [], today, commitment.Id);
+        Assert.NotNull(window);
+        Assert.Equal(new DateOnly(2026, 3, 15), window.DueSlot.SlotAnchor);
+        Assert.True(window.IsEligibleDate(new DateOnly(2026, 3, 2)));
+        Assert.True(window.IsEligibleDate(today));
+        Assert.False(window.IsEligibleDate(new DateOnly(2026, 3, 1)));
+        Assert.False(window.IsEligibleDate(new DateOnly(2026, 2, 28)));
+        Assert.False(window.IsEligibleDate(today.AddDays(1)));
+        Assert.False(window.IsEligibleDate(new DateOnly(2026, 1, 15)));
+
+        Assert.Null(_detector.FindPaymentWindow(Owner, [commitment], [], today, Guid.NewGuid()));
+        Assert.Null(_detector.FindPaymentWindow("someone-else", [commitment], [], today, commitment.Id));
+        commitment.Lifecycle = CommitmentLifecycle.Paused;
+        Assert.Null(_detector.FindPaymentWindow(Owner, [commitment], [], today, commitment.Id));
+    }
+
+    [Fact]
+    public void Detect_output_with_recorded_payments_matches_its_pinned_fixture()
+    {
+        var builder = new System.Text.StringBuilder();
+        var builders = new Func<Commitment>[] { Weekly, () => Monthly(), MonthEnd, Yearly };
+        foreach (var build in builders)
+        {
+            var commitment = build();
+            var latest = commitment.Occurrences.Max(value => value.Expense!.Date);
+            var anchors = GoldenAnchors(commitment, latest, 4);
+            var paid = Expense(700, anchors[0].AddDays(1), 42m, "bank text", "misc");
+            var observed = Expense(701, anchors[1], 10m);
+            var edited = Expense(702, anchors[2], 10m, "other bank", "misc");
+            edited.CommitmentEvidenceRevision = Guid.Parse("00000000-0000-0000-0000-00000000beef");
+            commitment.Occurrences.Add(Payment(paid));
+            commitment.Occurrences.Add(Payment(edited));
+            Expense[] expenses = [paid, observed, edited];
+            AppendScenario(builder, commitment.Cadence.ToString(), [commitment], expenses, anchors[3].AddDays(30));
+            AppendScenario(builder, commitment.Cadence + "-due", [commitment], expenses, anchors[3]);
+        }
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(builder.ToString())));
+        Assert.Equal(PaymentFixtureSha256, hash);
+    }
+
+    private static CommitmentChangeDetection Single(IReadOnlyList<CommitmentChangeDetection> detections) =>
+        Assert.Single(detections);
+
     private const string DetectGoldenSha256 = "B1B10896548A7CD796DADADC7E249B70197A5D01A3DBEED4A98991964C7BEF2F";
 
     [Fact]
@@ -706,27 +852,8 @@ public sealed class CommitmentChangeDetectorTests
     }
 
     [Fact]
-    public void Recorded_payment_rows_are_inert_for_detection_due_slots_and_the_golden_hash()
+    public void Recorded_payments_to_expenses_outside_the_pool_keep_the_golden_hash()
     {
-        var withoutPayments = new System.Text.StringBuilder();
-        var withPayments = new System.Text.StringBuilder();
-        foreach (var (name, commitments, expenses, today) in GoldenScenarios())
-        {
-            var differentDescription = Expense(9000, today, 10m, "bank text differs", "misc");
-            Expense[] all = [.. expenses, differentDescription];
-            AppendScenario(withoutPayments, name, commitments, all, today);
-            var linked = commitments.SelectMany(value => value.Occurrences)
-                .Select(value => value.ExpenseId).ToHashSet();
-            foreach (var commitment in commitments)
-            foreach (var expense in all.Where(value => value.UserId == Owner && linked.Add(value.Id)))
-                commitment.Occurrences.Add(Payment(expense));
-            AppendScenario(withPayments, name, commitments, all, today);
-            foreach (var commitment in commitments)
-                commitment.Occurrences.RemoveAll(value => value.Kind == CommitmentOccurrenceKind.RecordedPayment);
-        }
-
-        Assert.Equal(withoutPayments.ToString(), withPayments.ToString());
-
         var golden = new System.Text.StringBuilder();
         foreach (var (name, commitments, expenses, today) in GoldenScenarios())
         {
@@ -751,17 +878,18 @@ public sealed class CommitmentChangeDetectorTests
         foreach (var detection in _detector.Detect(Owner, commitments, expenses, today))
             AppendDetection(builder, detection);
         foreach (var slot in _detector.DetectDueSlots(Owner, commitments, expenses, today))
-            builder.Append(string.Join('|', "due", slot.Commitment.Id, slot.SlotAnchor, slot.WindowStart,
-                slot.WindowEnd, slot.IsLate, slot.PrefillDate, slot.PrefillDescription, slot.PrefillCategory))
+            builder.Append(string.Join('|', "due", slot.Commitment.Id,
+                slot.SlotAnchor.ToString("O"), slot.WindowStart.ToString("O"), slot.WindowEnd.ToString("O"),
+                slot.IsLate, slot.PrefillDate.ToString("O"), slot.PrefillDescription, slot.PrefillCategory))
                 .Append('\n');
     }
 
-    private static CommitmentOccurrence Payment(Expense expense) => new()
+    private static CommitmentOccurrence Payment(Expense expense, DateOnly? slotAnchor = null) => new()
     {
         ExpenseId = expense.Id,
         Expense = expense,
         Kind = CommitmentOccurrenceKind.RecordedPayment,
-        SlotAnchor = expense.Date
+        SlotAnchor = slotAnchor ?? expense.Date
     };
 
     private static IEnumerable<(string Name, Commitment[] Commitments, Expense[] Expenses, DateOnly Today)> GoldenScenarios()

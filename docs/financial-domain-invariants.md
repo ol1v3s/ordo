@@ -322,7 +322,16 @@ expected or not recorded, and recurring expenses due today, independently.
 The paycheck and due prompts are read-only and create no money or status.
 Confirming a due recurring expense records an ordinary Expense through the
 existing create endpoint, dated with the server's `evaluatedOn`; nothing is
-auto-created and no payment link is stored. Due-slot rules are in
+auto-created. Alternatively the owner can link an existing Expense to the due
+slot; that stores a payment link only and changes no totals. Routes (all
+owner-scoped, `api/commitments`):
+`GET {id}/payment-candidates?slotAnchor=` lists candidates,
+`POST {id}/payments {expenseId, slotAnchor}` links (201, or 200 with
+`alreadyLinked`), and `DELETE {id}/payments/{expenseId}` unlinks (204).
+Error codes: `commitment_not_found` (404); `commitment_not_active`,
+`payment_slot_unavailable`, `payment_expense_unavailable`, `payment_conflict`,
+`payment_link_protected` (409); `payment_request_invalid`,
+`payment_date_invalid` (400); `payment_failed` (500, outcome unknown). Due-slot rules are in
 [`commitment-intelligence.md`](commitment-intelligence.md#commitment-due-slots).
 Each family's availability distinguishes a successful quiet result from an
 unavailable evaluation; failure in one family does not erase a trustworthy

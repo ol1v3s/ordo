@@ -17,6 +17,8 @@ struct HomeView: View {
     var linkUnavailable = false
     var linkPaycheck: (PaycheckAttentionItem) -> Void = { _ in }
     var dismissLinkUnavailable: () -> Void = {}
+    /// Link a transaction as the payment of a due recurring expense (#368).
+    var commitmentLink: LinkCommitmentPaymentViewModel?
     @State private var linkNotice: PaychecksViewModel.Notice?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -39,6 +41,15 @@ struct HomeView: View {
                 .sheet(isPresented: Binding(get: { paychecks.map { $0.isSheetPresented && $0.receiptOrigin == .home } ?? false },
                                             set: { if !$0 { paychecks?.sheetDismissed() } })) {
                     if let paychecks { RecordReceiptSheet(model: paychecks, presenter: PaychecksPresenter(l10n: l10n)) }
+                }
+                .sheet(isPresented: Binding(get: { commitmentLink?.isSheetPresented ?? false },
+                                            set: { if !$0 { commitmentLink?.sheetDismissed() } })) {
+                    if let commitmentLink, case .loaded(let snapshot) = model.phase {
+                        LinkCommitmentPaymentSheet(model: commitmentLink, currencyCode: snapshot.currencyCode, l10n: l10n)
+                    }
+                }
+                .onChange(of: commitmentLink?.notice) { _, notice in
+                    if let notice { AccessibilityNotification.Announcement(l10n.string(LinkCommitmentPaymentViewModel.noticeKey(notice))).post() }
                 }
                 .onChange(of: paychecks?.notice) { _, notice in
                     // A link outcome is shown on Home and cleared so it does not reappear on Paychecks.
@@ -72,16 +83,22 @@ struct HomeView: View {
             List {
                 HomeLinkStatusSection(paychecks: paychecks, notice: $linkNotice, linkUnavailable: linkUnavailable,
                                       dismissLinkUnavailable: dismissLinkUnavailable, openPaychecks: openPaychecks, l10n: l10n)
+                if let commitmentLink { HomeCommitmentLinkSection(model: commitmentLink, l10n: l10n) }
                 AttentionSection(state: snapshot.attention, presenter: presenter, reviewsEnabled: !writeBlocked, openReviews: openReviews,
                                  paycheckAttention: snapshot.paycheckAttention, openPaychecks: openPaychecks,
                                  linkEnabled: !writeBlocked && !isLinking && !capture.hasPending && !capture.isSheetPresented
-                                     && (paychecks?.writePhase ?? .idle) == .idle,
+                                     && (paychecks?.writePhase ?? .idle) == .idle && !(commitmentLink?.isWriting ?? false),
                                  linkPaycheck: linkPaycheck,
                                  commitmentDue: snapshot.commitmentDue,
                                  confirmCommitment: { item in
                                      // Same gate as Link: one form and one write at a time.
                                      guard !writeBlocked, !isLinking, (paychecks?.writePhase ?? .idle) == .idle else { return }
                                      capture.beginCommitmentPayment(item)
+                                 },
+                                 linkCommitment: { item in
+                                     guard !writeBlocked, !isLinking, !capture.hasPending, !capture.isSheetPresented,
+                                           (paychecks?.writePhase ?? .idle) == .idle else { return }
+                                     Task { await commitmentLink?.begin(item) }
                                  })
                 RecentActivitySection(state: snapshot.recentActivity, presenter: presenter)
                 UpcomingSection(state: snapshot.upcoming, presenter: presenter)

@@ -94,3 +94,28 @@ public sealed record CommitmentResponse(
 public sealed record ConfirmCommitmentResponse(
     CommitmentResponse Commitment,
     bool AlreadyConfirmed);
+
+public sealed record CommitmentPaymentCandidateResponse(
+    int ExpenseId,
+    DateOnly Date,
+    string Amount,
+    string Description,
+    string Category,
+    string Source,
+    int DaysFromAnchor,
+    bool IsAmountExpected);
+
+public sealed record CommitmentPaymentCandidatesResponse(
+    Guid CommitmentId,
+    DateOnly SlotAnchor,
+    DateOnly WindowStart,
+    DateOnly WindowEnd,
+    IReadOnlyList<CommitmentPaymentCandidateResponse> Candidates);
+
+public sealed record LinkCommitmentPaymentRequest(int? ExpenseId, DateOnly? SlotAnchor);
+
+public sealed record CommitmentPaymentResponse(
+    Guid CommitmentId,
+    int ExpenseId,
+    DateOnly SlotAnchor,
+    bool AlreadyLinked);

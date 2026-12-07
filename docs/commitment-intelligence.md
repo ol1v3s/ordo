@@ -188,7 +188,31 @@ with the commitment identity dated `prefillDate = T`; by the rule above it is
 credited to S, so the next read drops the row. A late Confirm is a truthful
 late observation and may feed timing review. When the span ends unpaid, the
 row drops off and the existing missing review applies (2 misses weekly or
-monthly, 1 yearly). Linking an existing transaction is deferred (#368).
+monthly, 1 yearly).
+
+#### Linking an existing transaction
+
+The owner can instead link an existing Expense as the payment for the due slot
+(#368). A link is a recorded payment row tying the Expense to the commitment and
+slot anchor; it creates and changes no money.
+
+- Only an active commitment with a due slot can take a link, and only the
+  current due slot (nearest-slot rule above) counts as paid once linked.
+- Candidates are the owner's Expenses inside the slot's window that are not
+  already confirmation evidence or a payment for any commitment. The amount may
+  differ from the expected amount; `isAmountExpected` flags it and the client
+  warns but allows the link.
+- An Expense that could belong to two slots is assigned to the nearest anchor;
+  a tie keeps the existing tie rule. A request naming a slot that is no longer
+  due fails with `payment_slot_unavailable`.
+- Linking the same Expense and slot again is idempotent (`alreadyLinked`).
+- Unlink (Undo) deletes only the link row; the Expense stays. The slot is due
+  again on the next read. Unlinking a missing link succeeds quietly. Confirmation
+  evidence cannot be unlinked here (`payment_link_protected`).
+- A paid slot adds a `recorded-payments` block to the change-review fingerprint;
+  unpaid slots leave existing fingerprints unchanged.
+- Linking a payment changes that commitment's review fingerprints, so a stored
+  dismissal can come back as a new proposal.
 
 ### Change-review persistence staging
 
