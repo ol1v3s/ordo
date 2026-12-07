@@ -380,14 +380,24 @@ namespace backend.Migrations
                     b.Property<DateTime>("LinkedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateOnly?>("SlotAnchor")
+                        .HasColumnType("date");
+
                     b.HasKey("CommitmentId", "ExpenseId");
 
                     b.HasIndex("ExpenseId")
                         .IsUnique();
 
+                    b.HasIndex("CommitmentId", "SlotAnchor")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CommitmentOccurrences_Commitment_Slot")
+                        .HasFilter("\"SlotAnchor\" IS NOT NULL");
+
                     b.ToTable("CommitmentOccurrences", t =>
                         {
-                            t.HasCheckConstraint("CK_CommitmentOccurrence_Kind", "\"Kind\" = 'ConfirmationEvidence'");
+                            t.HasCheckConstraint("CK_CommitmentOccurrence_Kind", "\"Kind\" IN ('ConfirmationEvidence', 'RecordedPayment')");
+
+                            t.HasCheckConstraint("CK_CommitmentOccurrence_Slot", "(\"Kind\" = 'ConfirmationEvidence' AND \"SlotAnchor\" IS NULL) OR (\"Kind\" = 'RecordedPayment' AND \"SlotAnchor\" IS NOT NULL)");
                         });
                 });
 

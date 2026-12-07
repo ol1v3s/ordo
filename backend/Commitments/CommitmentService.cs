@@ -658,7 +658,7 @@ public sealed class CommitmentService(
         commitment.CreatedAt,
         commitment.UpdatedAt,
         commitment.Occurrences
-            .Where(value => value.Expense is not null)
+            .Where(value => value.Kind == CommitmentOccurrenceKind.ConfirmationEvidence && value.Expense is not null)
             .OrderBy(value => value.Expense!.Date).ThenBy(value => value.ExpenseId)
             .Select(value => ToEvidenceResponse(value.Expense!, importedExpenseIds)).ToArray());
 
