@@ -41,6 +41,9 @@ public interface ICommitmentService
         CommitmentChangeDecisionRequest request, CancellationToken cancellationToken);
     Task<CommitmentOperation<CommitmentResponse>> UpdateAsync(string ownerId, Guid id, UpdateCommitmentRequest request, CancellationToken cancellationToken);
     Task<CommitmentOperation<CommitmentResponse>> UpdateLifecycleAsync(string ownerId, Guid id, UpdateCommitmentLifecycleRequest request, CancellationToken cancellationToken);
+    Task<CommitmentOperation<CommitmentPaymentCandidatesResponse>> ListPaymentCandidatesAsync(string ownerId, Guid id, DateOnly? slotAnchor, CancellationToken cancellationToken);
+    Task<CommitmentOperation<CommitmentPaymentResponse>> LinkPaymentAsync(string ownerId, Guid id, LinkCommitmentPaymentRequest request, CancellationToken cancellationToken);
+    Task<CommitmentOperation<bool>> UnlinkPaymentAsync(string ownerId, Guid id, int expenseId, CancellationToken cancellationToken);
 }
 
 public interface ICommitmentChangeReadService
@@ -491,6 +494,234 @@ public sealed class CommitmentService(
             ToCommitmentResponse(commitment, await LoadImportedExpenseIdsAsync(ownerId, cancellationToken)));
     }
 
+    private const int MaxPaymentCandidates = 50;
+
+    public async Task<CommitmentOperation<CommitmentPaymentCandidatesResponse>> ListPaymentCandidatesAsync(
+        string ownerId,
+        Guid id,
+        DateOnly? slotAnchor,
+        CancellationToken cancellationToken)
+    {
+        if (slotAnchor is null) return PaymentRequestInvalid<CommitmentPaymentCandidatesResponse>();
+        var evaluatedOn = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var inputs = await LoadDueInputsAsync(ownerId, evaluatedOn, cancellationToken);
+        var commitment = inputs.Commitments.SingleOrDefault(value => value.Id == id);
+        if (commitment is null) return NotFound<CommitmentPaymentCandidatesResponse>();
+        if (commitment.Lifecycle != CommitmentLifecycle.Active) return NotActive<CommitmentPaymentCandidatesResponse>();
+        var window = FindPaymentWindow(ownerId, inputs, evaluatedOn, id);
+        if (window is null || window.DueSlot.SlotAnchor != slotAnchor.Value)
+            return SlotUnavailable<CommitmentPaymentCandidatesResponse>();
+
+        var claimed = inputs.Commitments.SelectMany(value => value.Occurrences)
+            .Select(value => value.ExpenseId).ToHashSet();
+        var imported = await LoadImportedExpenseIdsAsync(ownerId, cancellationToken);
+        var anchor = window.DueSlot.SlotAnchor;
+        var candidates = inputs.Expenses
+            .Where(value => !claimed.Contains(value.Id) && window.IsEligibleDate(value.Date))
+            .OrderBy(value => Math.Abs(value.Date.DayNumber - anchor.DayNumber))
+            .ThenByDescending(value => value.Date)
+            .ThenBy(value => value.Id)
+            .Take(MaxPaymentCandidates)
+            .Select(value => new CommitmentPaymentCandidateResponse(
+                value.Id,
+                value.Date,
+                FormatAmount(value.Amount),
+                value.Description,
+                value.Category,
+                imported.Contains(value.Id) ? "sunflower_pdf" : "manual",
+                value.Date.DayNumber - anchor.DayNumber,
+                IsAmountExpected(commitment, value.Amount)))
+            .ToArray();
+        return CommitmentOperation<CommitmentPaymentCandidatesResponse>.Success(new(
+            id, anchor, window.DueSlot.WindowStart, window.DueSlot.WindowEnd, candidates));
+    }
+
+    public async Task<CommitmentOperation<CommitmentPaymentResponse>> LinkPaymentAsync(
+        string ownerId,
+        Guid id,
+        LinkCommitmentPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.ExpenseId is not > 0 || request.SlotAnchor is null)
+            return PaymentRequestInvalid<CommitmentPaymentResponse>();
+        var expenseId = request.ExpenseId.Value;
+        var slotAnchor = request.SlotAnchor.Value;
+        var evaluatedOn = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+
+        await using var transaction = await BeginSerializableTransactionAsync(cancellationToken);
+        try
+        {
+            if (!await context.Commitments.AnyAsync(value => value.Id == id && value.OwnerId == ownerId, cancellationToken))
+            {
+                await RollbackAsync(transaction);
+                return NotFound<CommitmentPaymentResponse>();
+            }
+            var existing = await context.CommitmentOccurrences.AsNoTracking()
+                .SingleOrDefaultAsync(value => value.ExpenseId == expenseId, cancellationToken);
+            if (existing is not null)
+            {
+                await RollbackAsync(transaction);
+                return IsSamePayment(existing, id, slotAnchor)
+                    ? CommitmentOperation<CommitmentPaymentResponse>.Success(new(id, expenseId, slotAnchor, true))
+                    : ExpenseUnavailable<CommitmentPaymentResponse>();
+            }
+
+            var inputs = await LoadDueInputsAsync(ownerId, evaluatedOn, cancellationToken);
+            var commitment = inputs.Commitments.Single(value => value.Id == id);
+            if (commitment.Lifecycle != CommitmentLifecycle.Active)
+            {
+                await RollbackAsync(transaction);
+                return NotActive<CommitmentPaymentResponse>();
+            }
+            var expense = await context.Expenses.AsNoTracking()
+                .SingleOrDefaultAsync(value => value.Id == expenseId && value.UserId == ownerId, cancellationToken);
+            if (expense is null)
+            {
+                await RollbackAsync(transaction);
+                return ExpenseUnavailable<CommitmentPaymentResponse>();
+            }
+            var window = FindPaymentWindow(ownerId, inputs, evaluatedOn, id);
+            if (window is null || window.DueSlot.SlotAnchor != slotAnchor)
+            {
+                await RollbackAsync(transaction);
+                return SlotUnavailable<CommitmentPaymentResponse>();
+            }
+            if (!window.IsEligibleDate(expense.Date))
+            {
+                await RollbackAsync(transaction);
+                return CommitmentOperation<CommitmentPaymentResponse>.Failure(
+                    "payment_date_invalid",
+                    "That transaction is not nearest to this due date. Choose another.");
+            }
+
+            context.CommitmentOccurrences.Add(new CommitmentOccurrence
+            {
+                CommitmentId = id,
+                ExpenseId = expenseId,
+                Kind = CommitmentOccurrenceKind.RecordedPayment,
+                SlotAnchor = slotAnchor,
+                LinkedAt = clock.GetUtcNow().UtcDateTime
+            });
+            await context.SaveChangesAsync(cancellationToken);
+            await CommitAsync(transaction, cancellationToken);
+            return CommitmentOperation<CommitmentPaymentResponse>.Success(new(id, expenseId, slotAnchor, false));
+        }
+        catch (Exception exception) when (IsPaymentConflict(exception))
+        {
+            await RollbackAsync(transaction);
+            context.ChangeTracker.Clear();
+            var winner = await context.CommitmentOccurrences.AsNoTracking()
+                .SingleOrDefaultAsync(value => value.ExpenseId == expenseId, cancellationToken);
+            if (winner is not null && IsSamePayment(winner, id, slotAnchor))
+                return CommitmentOperation<CommitmentPaymentResponse>.Success(new(id, expenseId, slotAnchor, true));
+            if (winner is not null) return ExpenseUnavailable<CommitmentPaymentResponse>();
+            return CommitmentOperation<CommitmentPaymentResponse>.Failure(
+                "payment_conflict",
+                "The due payment changed in another request. Refresh and try again.");
+        }
+        catch (DbUpdateException)
+        {
+            await RollbackAsync(transaction);
+            context.ChangeTracker.Clear();
+            return CommitmentOperation<CommitmentPaymentResponse>.Failure(
+                "payment_failed",
+                "The payment could not be linked.");
+        }
+    }
+
+    public async Task<CommitmentOperation<bool>> UnlinkPaymentAsync(
+        string ownerId,
+        Guid id,
+        int expenseId,
+        CancellationToken cancellationToken)
+    {
+        if (!await context.Commitments.AnyAsync(value => value.Id == id && value.OwnerId == ownerId, cancellationToken))
+            return NotFound<bool>();
+        var occurrence = await context.CommitmentOccurrences
+            .SingleOrDefaultAsync(value => value.CommitmentId == id && value.ExpenseId == expenseId, cancellationToken);
+        if (occurrence is null) return CommitmentOperation<bool>.Success(true);
+        if (occurrence.Kind != CommitmentOccurrenceKind.RecordedPayment)
+            return CommitmentOperation<bool>.Failure(
+                "payment_link_protected",
+                "Confirmation evidence cannot be unlinked here.");
+        context.CommitmentOccurrences.Remove(occurrence);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Already removed by another request: unlink is idempotent.
+            context.ChangeTracker.Clear();
+        }
+        return CommitmentOperation<bool>.Success(true);
+    }
+
+    private CommitmentPaymentWindow? FindPaymentWindow(
+        string ownerId,
+        DueInputs inputs,
+        DateOnly evaluatedOn,
+        Guid id) =>
+        changeDetector.FindPaymentWindow(
+            ownerId, inputs.Commitments, inputs.Expenses.Concat(inputs.Later), evaluatedOn, id);
+
+    private static bool IsSamePayment(CommitmentOccurrence occurrence, Guid id, DateOnly slotAnchor) =>
+        occurrence.CommitmentId == id
+        && occurrence.Kind == CommitmentOccurrenceKind.RecordedPayment
+        && occurrence.SlotAnchor == slotAnchor;
+
+    private static bool IsAmountExpected(Commitment commitment, decimal amount) =>
+        commitment.AmountMode == CommitmentAmountMode.Fixed
+            ? amount == commitment.ExpectedAmount
+            : amount >= commitment.ExpectedMinimumAmount && amount <= commitment.ExpectedMaximumAmount;
+
+    // Loads exactly what EvaluateHomeCommitmentsAsync feeds DetectDueSlots,
+    // including the later-expense horizon, so a link recomputes Home's due slot.
+    private async Task<DueInputs> LoadDueInputsAsync(
+        string ownerId,
+        DateOnly evaluatedOn,
+        CancellationToken cancellationToken)
+    {
+        var (commitments, expenses) = await LoadChangeInputsAsync(ownerId, evaluatedOn, cancellationToken);
+        return new DueInputs(commitments, expenses,
+            await LoadLaterExpensesAsync(ownerId, commitments, evaluatedOn, cancellationToken));
+    }
+
+    private async Task<(List<Commitment> Commitments, List<Expense> Expenses)> LoadChangeInputsAsync(
+        string ownerId,
+        DateOnly evaluatedOn,
+        CancellationToken cancellationToken)
+    {
+        var commitments = await context.Commitments.AsNoTracking()
+            .Where(value => value.OwnerId == ownerId)
+            .Include(value => value.Occurrences)
+            .OrderBy(value => value.Id)
+            .ToListAsync(cancellationToken);
+        var expenses = await context.Expenses.AsNoTracking()
+            .Where(value => value.UserId == ownerId && value.Date <= evaluatedOn)
+            .ToListAsync(cancellationToken);
+        var expensesById = expenses.ToDictionary(value => value.Id);
+        foreach (var occurrence in commitments.SelectMany(value => value.Occurrences))
+            occurrence.Expense = expensesById.GetValueOrDefault(occurrence.ExpenseId);
+        return (commitments, expenses);
+    }
+
+    // Expenses dated after evaluatedOn only hide a due slot (a payment
+    // recorded ahead of time); they never feed Detect.
+    private async Task<List<Expense>> LoadLaterExpensesAsync(
+        string ownerId,
+        IReadOnlyList<Commitment> commitments,
+        DateOnly evaluatedOn,
+        CancellationToken cancellationToken)
+    {
+        var laterThrough = LaterExpenseHorizon(commitments, evaluatedOn);
+        return await context.Expenses.AsNoTracking()
+            .Where(value => value.UserId == ownerId
+                && value.Date > evaluatedOn
+                && value.Date <= laterThrough)
+            .ToListAsync(cancellationToken);
+    }
+
     private async Task<CandidateState> LoadCandidateStateAsync(string ownerId, CancellationToken cancellationToken)
     {
         var expenses = await context.Expenses.AsNoTracking()
@@ -517,29 +748,12 @@ public sealed class CommitmentService(
         CancellationToken cancellationToken,
         bool includeDueSlots = false)
     {
-        var commitments = await context.Commitments.AsNoTracking()
-            .Where(value => value.OwnerId == ownerId)
-            .Include(value => value.Occurrences)
-            .OrderBy(value => value.Id)
-            .ToListAsync(cancellationToken);
-        var expenses = await context.Expenses.AsNoTracking()
-            .Where(value => value.UserId == ownerId && value.Date <= evaluatedOn)
-            .ToListAsync(cancellationToken);
-        var expensesById = expenses.ToDictionary(value => value.Id);
-        foreach (var occurrence in commitments.SelectMany(value => value.Occurrences))
-            occurrence.Expense = expensesById.GetValueOrDefault(occurrence.ExpenseId);
+        var (commitments, expenses) = await LoadChangeInputsAsync(ownerId, evaluatedOn, cancellationToken);
 
         IReadOnlyList<CommitmentDueSlot> dueSlots = [];
         if (includeDueSlots)
         {
-            // Expenses dated after evaluatedOn only hide a due slot (a payment
-            // recorded ahead of time); they never feed Detect.
-            var laterThrough = LaterExpenseHorizon(commitments, evaluatedOn);
-            var later = await context.Expenses.AsNoTracking()
-                .Where(value => value.UserId == ownerId
-                    && value.Date > evaluatedOn
-                    && value.Date <= laterThrough)
-                .ToListAsync(cancellationToken);
+            var later = await LoadLaterExpensesAsync(ownerId, commitments, evaluatedOn, cancellationToken);
             dueSlots = changeDetector.DetectDueSlots(
                 ownerId, commitments, expenses.Concat(later), evaluatedOn);
         }
@@ -1020,6 +1234,20 @@ public sealed class CommitmentService(
         return null;
     }
 
+    private static bool IsPaymentConflict(Exception exception) =>
+        exception is DbUpdateConcurrencyException
+        || FindPostgresException(exception)?.SqlState is
+            PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.SerializationFailure
+            or PostgresErrorCodes.DeadlockDetected;
+
+    private static CommitmentOperation<T> PaymentRequestInvalid<T>() =>
+        CommitmentOperation<T>.Failure("payment_request_invalid", "Provide an expense and the due date to link.");
+    private static CommitmentOperation<T> NotActive<T>() =>
+        CommitmentOperation<T>.Failure("commitment_not_active", "Only an active commitment can record a payment.");
+    private static CommitmentOperation<T> SlotUnavailable<T>() =>
+        CommitmentOperation<T>.Failure("payment_slot_unavailable", "That payment is no longer due. Refresh and try again.");
+    private static CommitmentOperation<T> ExpenseUnavailable<T>() =>
+        CommitmentOperation<T>.Failure("payment_expense_unavailable", "That transaction is unavailable. Refresh and choose again.");
     private static CommitmentOperation<T> InvalidFingerprint<T>() =>
         CommitmentOperation<T>.Failure("fingerprint_invalid", "Candidate fingerprint is invalid.");
     private static CommitmentOperation<T> CandidateChanged<T>() =>
@@ -1042,6 +1270,11 @@ public sealed class CommitmentService(
         HashSet<int> LinkedExpenseIds,
         IReadOnlyList<CommitmentCandidateDismissal> Dismissals,
         HashSet<int> ImportedExpenseIds);
+
+    private sealed record DueInputs(
+        List<Commitment> Commitments,
+        List<Expense> Expenses,
+        List<Expense> Later);
 
     private sealed record ChangeState(
         IReadOnlyList<Commitment> Commitments,

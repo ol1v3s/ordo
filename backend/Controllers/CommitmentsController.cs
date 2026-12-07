@@ -140,6 +140,45 @@ public sealed class CommitmentsController(ICommitmentService commitments) : Cont
         return result.IsSuccess ? Ok(result.Value) : ErrorResult(result.Error!);
     }
 
+    [HttpGet("commitments/{id:guid}/payment-candidates")]
+    public async Task<IActionResult> GetPaymentCandidates(
+        Guid id,
+        [FromQuery] DateOnly? slotAnchor,
+        CancellationToken cancellationToken)
+    {
+        var ownerId = OwnerId();
+        if (ownerId is null) return Unauthorized();
+        var result = await commitments.ListPaymentCandidatesAsync(ownerId, id, slotAnchor, cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : ErrorResult(result.Error!);
+    }
+
+    [HttpPost("commitments/{id:guid}/payments")]
+    public async Task<IActionResult> LinkPayment(
+        Guid id,
+        LinkCommitmentPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var ownerId = OwnerId();
+        if (ownerId is null) return Unauthorized();
+        var result = await commitments.LinkPaymentAsync(ownerId, id, request, cancellationToken);
+        if (!result.IsSuccess) return ErrorResult(result.Error!);
+        return result.Value!.AlreadyLinked
+            ? Ok(result.Value)
+            : StatusCode(StatusCodes.Status201Created, result.Value);
+    }
+
+    [HttpDelete("commitments/{id:guid}/payments/{expenseId:int}")]
+    public async Task<IActionResult> UnlinkPayment(
+        Guid id,
+        int expenseId,
+        CancellationToken cancellationToken)
+    {
+        var ownerId = OwnerId();
+        if (ownerId is null) return Unauthorized();
+        var result = await commitments.UnlinkPaymentAsync(ownerId, id, expenseId, cancellationToken);
+        return result.IsSuccess ? NoContent() : ErrorResult(result.Error!);
+    }
+
     private string? OwnerId() => User.FindFirstValue(ClaimTypes.NameIdentifier);
 
     private async Task<IActionResult> ChangeDecisionResult(
@@ -156,10 +195,14 @@ public sealed class CommitmentsController(ICommitmentService commitments) : Cont
         var status = error.Code switch
         {
             "commitment_not_found" => StatusCodes.Status404NotFound,
-            "candidate_changed" or "candidate_dismissed" or "confirmation_conflict" or "change_proposal_changed" =>
+            "candidate_changed" or "candidate_dismissed" or "confirmation_conflict" or "change_proposal_changed"
+                or "commitment_not_active" or "payment_slot_unavailable" or "payment_expense_unavailable"
+                or "payment_conflict" or "payment_link_protected" =>
                 StatusCodes.Status409Conflict,
+            "payment_failed" => StatusCodes.Status500InternalServerError,
             "fingerprint_invalid" or "name_invalid" or "category_invalid" or "cadence_invalid"
-                or "timing_invalid" or "amount_invalid" or "lifecycle_invalid" or "dimension_invalid" =>
+                or "timing_invalid" or "amount_invalid" or "lifecycle_invalid" or "dimension_invalid"
+                or "payment_request_invalid" or "payment_date_invalid" =>
                 StatusCodes.Status400BadRequest,
             _ => StatusCodes.Status422UnprocessableEntity
         };
