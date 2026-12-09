@@ -220,11 +220,11 @@ import/export them, but the runtime must not depend on a translation service.
   value without a label shows a readable fallback derived from the code.
 - Commitments count-dependent text uses complete count-aware messages instead of
   concatenated fragments: `N changes to review` and `N possible recurring expenses` on
-  the page, `N linked expenses`, matching-expense phrases per change dimension (amount,
+  the page, `N matching expenses`, matching-expense phrases per change dimension (amount,
   dates), and missed-date phrases per cadence (weekly, monthly, yearly, with a generic
   fallback). Timing sentences take complete before/after day-count messages (for
   example `up to 1 day early or 2 days late`). Both languages use correct singular and
-  plural forms (`1 linked expense`, `1 day before`, `Based on 1 expense`).
+  plural forms (`1 matching expense`, `1 day before`, `Based on 1 expense`).
 - Spanish keeps an expected recurring expense distinct from expenses actually recorded.
   Expected copy uses `esperado`/`lo guardado`; copy about the expenses behind a
   suggestion uses `gastos que coinciden` and `gastos vinculados`. Decision wording names
