@@ -49,7 +49,7 @@ import Testing
     }
 
     @Test func pluralsAndCounts() {
-        #expect(en.linkedExpenses(1) == "1 linked expense" && en.linkedExpenses(2) == "2 linked expenses")
+        #expect(en.linkedExpenses(1) == "1 matching expense" && en.linkedExpenses(2) == "2 matching expenses")
         #expect(en.basedOn(RecurringFixtures.candidate()) == "Based on 3 expenses")
     }
 

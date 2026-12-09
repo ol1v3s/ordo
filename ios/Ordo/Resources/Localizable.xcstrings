@@ -8201,13 +8201,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ linked expense"
+            "value": "%1$@ matching expense"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ gasto vinculado"
+            "value": "%1$@ gasto que coincide"
           }
         }
       }
@@ -8218,13 +8218,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ linked expenses"
+            "value": "%1$@ matching expenses"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ gastos vinculados"
+            "value": "%1$@ gastos que coinciden"
           }
         }
       }

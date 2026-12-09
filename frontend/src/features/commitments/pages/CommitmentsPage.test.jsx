@@ -120,7 +120,7 @@ describe("Commitments workspace", () => {
     expect(saved.getByText("Matching expenses", { selector: "h4" })).not.toBeVisible();
     expect(disclosure("Rent")).not.toHaveAttribute("open");
     await user.click(saved.getByLabelText("Details for Rent"));
-    expect(saved.getByText("3 linked expenses")).toBeVisible();
+    expect(saved.getByText("3 matching expenses")).toBeVisible();
     expect(saved.getByText("Matching expenses", { selector: "h4" })).toBeVisible();
     expect(saved.getByText("Sunflower statement")).toBeVisible();
     expect(saved.getByText("May 15, 2026 · Housing")).toBeVisible();
