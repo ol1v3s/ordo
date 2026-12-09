@@ -67,6 +67,8 @@ struct RecurringCommitment: Equatable, Identifiable, Sendable, CustomStringConve
     let timing: CommitmentTiming
     let amount: CommitmentAmount
     let evidence: [CommitmentEvidence]
+    /// Transactions the owner linked as payments, newest first.
+    var payments: [CommitmentEvidence] = []
 
     var description: String { "RecurringCommitment(redacted)" }
     var debugDescription: String { description }
@@ -87,6 +89,7 @@ struct CommitmentWrite: Equatable, Sendable, CustomStringConvertible, CustomDebu
         case reconsider(fingerprint: String, body: Data)
         case lifecycle(id: String, value: CommitmentLifecycle, body: Data)
         case update(id: String, body: Data)
+        case unlinkPayment(id: String, expenseId: Int)
         case change(commitmentId: String, dimension: ChangeDimension, decision: ChangeDecision, path: String, body: Data)
 
         var isChangeDecision: Bool {

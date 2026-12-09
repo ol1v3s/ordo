@@ -220,6 +220,13 @@ struct RecurringDialogs: ViewModifier {
                 Button(l10n.string(.commitmentsSavedConfirmEnd), role: .destructive) { model.confirmEnd(commitment) }
                 Button(l10n.string(.commitmentsSavedCancelEnd), role: .cancel) { model.cancelEnd() }
             }
+            .confirmationDialog(l10n.string(.commitmentsPaymentsPrompt),
+                                isPresented: Binding(get: { isActive && model.unlinkTarget != nil },
+                                                     set: { if !$0 { model.cancelUnlink() } }),
+                                titleVisibility: .visible, presenting: model.unlinkTarget) { target in
+                Button(l10n.string(.commitmentsPaymentsUnlink), role: .destructive) { model.confirmUnlink(target) }
+                Button(l10n.string(.commitmentsPaymentsCancel), role: .cancel) { model.cancelUnlink() }
+            }
             .confirmationDialog(model.changeEndTarget.map { l10n.string(.commitmentsChangesMarkEndedPrompt, $0.name) } ?? "",
                                 isPresented: Binding(get: { isActive && model.changeEndTarget != nil },
                                                      set: { if !$0 { model.cancelChangeEnd() } }),
@@ -227,6 +234,39 @@ struct RecurringDialogs: ViewModifier {
                 Button(l10n.string(.commitmentsChangesConfirmMarkEnded), role: .destructive) { model.confirmChangeEnd(target) }
                 Button(l10n.string(.commitmentsChangesCancelMarkEnded), role: .cancel) { model.cancelChangeEnd() }
             }
+    }
+}
+
+/// One linked payment with its Unlink action: description, amount, date and category.
+struct CommitmentPaymentRow: View {
+    let commitmentId: String
+    let payment: CommitmentEvidence
+    let model: RecurringViewModel
+    let presenter: RecurringPresenter
+
+    private var l10n: L10n { presenter.l10n }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.s2.points) {
+            VStack(alignment: .leading, spacing: Theme.Space.s1.points) {
+                Text(verbatim: payment.text)
+                    .font(Theme.Typography.rowTitle.font)
+                    .foregroundStyle(ThemeColor.text.color)
+                Text(verbatim: presenter.money(payment.amount))
+                    .font(Theme.Typography.body.font)
+                    .foregroundStyle(ThemeColor.text.color)
+                Text(verbatim: "\(presenter.date(payment.date)) · \(presenter.category(payment.category))")
+                    .font(Theme.Typography.meta.font)
+                    .foregroundStyle(ThemeColor.textMuted.color)
+            }
+            .accessibilityElement(children: .combine)
+            Button { model.requestUnlink(expenseId: payment.expenseId, from: commitmentId) } label: {
+                Text(verbatim: l10n.string(.commitmentsPaymentsUnlink))
+            }
+            .buttonStyle(OrdoSecondaryButtonStyle())
+            .disabled(!model.canWrite)
+            .accessibilityLabel(Text(verbatim: presenter.unlinkLabel(payment)))
+        }
     }
 }
 

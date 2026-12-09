@@ -10,6 +10,16 @@ public sealed record CommitmentEvidenceResponse(
     string Category,
     string Source);
 
+/// <summary>A transaction the owner linked as a payment. Read-only.</summary>
+public sealed record CommitmentRecordedPaymentResponse(
+    int ExpenseId,
+    DateOnly Date,
+    string Amount,
+    string Description,
+    string Category,
+    string Source,
+    DateOnly SlotAnchor);
+
 public sealed record CommitmentCandidateResponse(
     string Fingerprint,
     string AlgorithmVersion,
@@ -89,7 +99,8 @@ public sealed record CommitmentResponse(
     decimal? ExpectedMaximumAmount,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    IReadOnlyList<CommitmentEvidenceResponse> Evidence);
+    IReadOnlyList<CommitmentEvidenceResponse> Evidence,
+    IReadOnlyList<CommitmentRecordedPaymentResponse> Payments);
 
 public sealed record ConfirmCommitmentResponse(
     CommitmentResponse Commitment,

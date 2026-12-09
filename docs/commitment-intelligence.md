@@ -206,9 +206,22 @@ slot anchor; it creates and changes no money.
   a tie keeps the existing tie rule. A request naming a slot that is no longer
   due fails with `payment_slot_unavailable`.
 - Linking the same Expense and slot again is idempotent (`alreadyLinked`).
-- Unlink (Undo) deletes only the link row; the Expense stays. The slot is due
-  again on the next read. Unlinking a missing link succeeds quietly. Confirmation
-  evidence cannot be unlinked here (`payment_link_protected`).
+- Unlink deletes only the link row; the Expense stays. Home offers it as Undo,
+  and each recurring expense lists its linked payments with Unlink at any time
+  (#377). Unlinking a missing link succeeds quietly. Confirmation evidence cannot
+  be unlinked here (`payment_link_protected`).
+- After unlinking, the usual rules apply to what remains:
+  - Active: a current slot is due again unless a matching Expense fills it (the
+    unlinked one can match again). A slot whose window has ended counts as
+    missed, so the missing-payment review can appear.
+  - Paused or ended: no due or review change.
+  - The Expense can feed amount or timing reviews and new suggestions again, and
+    a dismissed review can come back.
+- Linking again is only possible for the current due slot of an active
+  commitment.
+- Commitment responses carry a read-only `payments` list: every recorded payment
+  whose Expense the owner owns, newest transaction date first, with `slotAnchor`.
+  It never includes confirmation evidence.
 - A paid slot adds a `recorded-payments` block to the change-review fingerprint;
   unpaid slots leave existing fingerprints unchanged.
 - Linking a payment changes that commitment's review fingerprints, so a stored

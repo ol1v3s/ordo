@@ -3,7 +3,7 @@ import Observation
 import os
 
 /// The Recurring expenses tab: confirmed recurring expenses, possible ones to review, and the
-/// decisions on them (confirm, dismiss, review again, pause, reactivate, end).
+/// decisions on them (confirm, dismiss, review again, pause, reactivate, end, unlink a payment).
 ///
 /// ```
 /// idle -> submitting                   (first valid tap: validate, freeze, send; synchronous)
@@ -18,7 +18,8 @@ import os
 /// server looks up the owner's commitment by its origin fingerprint first, inside a serializable
 /// transaction, and answers a repeat with `200 alreadyConfirmed` without writing, and no endpoint can
 /// delete a commitment. Dismiss and review again answer `204` when already in the target state; the
-/// lifecycle `PATCH` and the edit `PUT` set absolute values (a repeated edit is safe). While a result is unknown every recurring-expense write
+/// lifecycle `PATCH` and the edit `PUT` set absolute values (a repeated edit is safe); unlinking a
+/// payment that is already unlinked answers `204`. While a result is unknown every recurring-expense write
 /// is blocked. Residual risks: (1) a Retry that arrives while the first request still runs can answer
 /// `409 confirmation_conflict` even though the first then commits; (2) a dismiss or review again
 /// Retry answers `409 candidate_changed` when the matching expenses changed in between, whether or
@@ -42,12 +43,18 @@ final class RecurringViewModel {
     }
 
     enum Notice: Equatable {
-        case confirmed, dismissed, reconsidered, lifecycle, updated
+        case confirmed, dismissed, reconsidered, lifecycle, updated, paymentUnlinked
         case amountAccepted, timingAccepted, markedEnded, keptActive, keptCurrent, changeReconsidered
         /// The unknown outcome was resolved by reading the server.
         case checked
         case refreshFailedAfterWrite
         case error(String?)
+    }
+
+    /// The linked payment the Unlink confirmation is about.
+    struct UnlinkTarget: Equatable, Sendable {
+        let commitmentId: String
+        let expenseId: Int
     }
 
     /// The form session: reviewing a possible recurring expense or editing a saved one.
@@ -68,6 +75,7 @@ final class RecurringViewModel {
     private(set) var confirm: ConfirmSession?
     private(set) var isSheetPresented = false
     private(set) var endTarget: RecurringCommitment?
+    private(set) var unlinkTarget: UnlinkTarget?
     /// The change review, read independently of the lists: it can fail alone, and then nothing in it can be decided.
     private(set) var changes: CommitmentChangesSnapshot?
     private(set) var changesFailed = false
@@ -231,6 +239,7 @@ final class RecurringViewModel {
                 endTarget = nil
             }
         }
+        if let target = unlinkTarget, !isLinked(target) { unlinkTarget = nil }
         if let target = changeEndTarget {
             let pending = changes?.change(id: target.commitmentId)?.assessment(id: target.assessmentId)
             if pending?.decision != .pending { changeEndTarget = nil }
@@ -282,6 +291,30 @@ final class RecurringViewModel {
         notice = nil
         start(CommitmentWrite(operation: .lifecycle(id: commitment.id, value: value,
                                                      body: CommitmentRequestBody.lifecycle(value))), isRetry: false)
+    }
+
+    // MARK: Linked payments
+
+    /// Opens the Unlink confirmation. Unlinking removes only the link.
+    func requestUnlink(expenseId: Int, from commitmentId: String) {
+        let target = UnlinkTarget(commitmentId: commitmentId, expenseId: expenseId)
+        guard canWrite, isLinked(target) else { return }
+        notice = nil
+        unlinkTarget = target
+    }
+
+    /// Confirms the dialog for the payment it presented.
+    func confirmUnlink(_ target: UnlinkTarget) {
+        unlinkTarget = nil
+        guard canWrite, isLinked(target) else { return }
+        notice = nil
+        start(CommitmentWrite(operation: .unlinkPayment(id: target.commitmentId, expenseId: target.expenseId)), isRetry: false)
+    }
+
+    func cancelUnlink() { unlinkTarget = nil }
+
+    private func isLinked(_ target: UnlinkTarget) -> Bool {
+        commitment(id: target.commitmentId)?.payments.contains { $0.expenseId == target.expenseId } == true
     }
 
     // MARK: Dismiss and review again
@@ -454,7 +487,7 @@ final class RecurringViewModel {
             case .change(_, _, let decision, _, _):
                 if decision == .keep { expanded.insert(.reviewedChanges) }
                 if decision == .markEnded { expanded.insert(.ended) }
-            case .confirm, .reconsider, .update: break
+            case .confirm, .reconsider, .update, .unlinkPayment: break
             }
             await finish(Self.successNotice(write), requireChanges: write.operation.isChangeDecision, generation: started)
         case .refused(let code):
@@ -496,6 +529,7 @@ final class RecurringViewModel {
         case .reconsider: .reconsidered
         case .lifecycle: .lifecycle
         case .update: .updated
+        case .unlinkPayment: .paymentUnlinked
         case .change(_, let dimension, let decision, _, _):
             switch decision {
             case .accept: dimension == .amount ? .amountAccepted : .timingAccepted
@@ -574,6 +608,7 @@ final class RecurringViewModel {
         confirm = nil
         isSheetPresented = false
         endTarget = nil
+        unlinkTarget = nil
         changeEndTarget = nil
     }
 

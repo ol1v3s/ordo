@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One recurring expense (its facts and matching expenses) or one possible recurring expense (what
+/// One recurring expense (its facts, matching expenses and linked payments) or one possible recurring expense (what
 /// the server observed). A confirmed one offers the same actions as the list.
 struct RecurringDetailView: View {
     let model: RecurringViewModel
@@ -79,6 +79,17 @@ struct RecurringDetailView: View {
                 .themedSectionHeader().accessibilityAddTraits(.isHeader)
         }
         .themedRows()
+
+        if !commitment.payments.isEmpty {
+            Section {
+                ForEach(commitment.payments) {
+                    CommitmentPaymentRow(commitmentId: commitment.id, payment: $0, model: model, presenter: presenter)
+                }
+            } header: {
+                Text(verbatim: l10n.string(.commitmentsPaymentsHeading)).themedSectionHeader().accessibilityAddTraits(.isHeader)
+            }
+            .themedRows()
+        }
     }
 
     @ViewBuilder private func candidateContent(_ candidate: RecurringCandidate) -> some View {

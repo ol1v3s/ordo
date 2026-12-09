@@ -32,6 +32,7 @@
       "request_failed": "Something went wrong. Try again."
     },
     "notices": {
+      "paymentUnlinked": "Payment unlinked.",
       "dismissed": "Possible recurring expense dismissed. You can review it again below.",
       "reconsidered": "Possible recurring expense returned to your review list.",
       "confirmed": "Recurring expense confirmed.",
@@ -125,6 +126,13 @@
     "endPrompt": "End {{name}}? Its saved details and linked expenses stay. You can reactivate it.",
     "confirmEnd": "Yes, end it",
     "cancelEnd": "Cancel ending"
+  },
+  "payments": {
+    "heading": "Linked payments",
+    "unlink": "Unlink",
+    "unlinkLabel": "Unlink {{description}}, {{date}}",
+    "prompt": "Unlink this payment? The transaction stays.",
+    "cancel": "Cancel"
   },
   "candidates": {
     "heading": "Possible recurring expenses",

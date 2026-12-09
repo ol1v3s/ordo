@@ -52,6 +52,8 @@ struct SessionRecurringService: RecurringService {
             case .change(_, _, _, let path, let body):
                 try await api.decideCommitmentChange(accessToken: token.value, path: path, body: body)
             case .update(let id, let body): try await api.updateCommitment(accessToken: token.value, id: id, body: body)
+            case .unlinkPayment(let id, let expenseId):
+                try await api.unlinkCommitmentPayment(accessToken: token.value, id: id, expenseId: expenseId)
             case .lifecycle(let id, _, let body):
                 try await api.updateCommitmentLifecycle(accessToken: token.value, id: id, body: body)
             }

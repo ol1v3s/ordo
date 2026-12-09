@@ -29,9 +29,10 @@ enum RecurringFixtures {
     }
 
     static func commitment(_ id: String = id1, name: String = "Synthetic Rent", lifecycle: CommitmentLifecycle = .active,
-                           amount: CommitmentAmount = .fixed(.exact(Money.parse("1200.25")!))) -> RecurringCommitment {
+                           amount: CommitmentAmount = .fixed(.exact(Money.parse("1200.25")!)),
+                           payments: [CommitmentEvidence] = []) -> RecurringCommitment {
         RecurringCommitment(id: id, name: name, category: "bills", lifecycle: lifecycle, timing: timing(), amount: amount,
-                            evidence: [evidence()])
+                            evidence: [evidence()], payments: payments)
     }
 
     static func snapshot(candidates: [RecurringCandidate] = [candidate()], dismissed: [RecurringCandidate] = [],

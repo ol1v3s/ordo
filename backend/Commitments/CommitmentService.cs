@@ -874,7 +874,21 @@ public sealed class CommitmentService(
         commitment.Occurrences
             .Where(value => value.Kind == CommitmentOccurrenceKind.ConfirmationEvidence && value.Expense is not null)
             .OrderBy(value => value.Expense!.Date).ThenBy(value => value.ExpenseId)
-            .Select(value => ToEvidenceResponse(value.Expense!, importedExpenseIds)).ToArray());
+            .Select(value => ToEvidenceResponse(value.Expense!, importedExpenseIds)).ToArray(),
+        commitment.Occurrences
+            .Where(value => value.Kind == CommitmentOccurrenceKind.RecordedPayment
+                && value.Expense?.UserId == commitment.OwnerId)
+            .OrderByDescending(value => value.Expense!.Date).ThenByDescending(value => value.ExpenseId)
+            .Select(value => ToRecordedPaymentResponse(value, importedExpenseIds)).ToArray());
+
+    private static CommitmentRecordedPaymentResponse ToRecordedPaymentResponse(
+        CommitmentOccurrence occurrence,
+        IReadOnlySet<int> importedExpenseIds)
+    {
+        var expense = ToEvidenceResponse(occurrence.Expense!, importedExpenseIds);
+        return new(expense.ExpenseId, expense.Date, expense.Amount, expense.Description, expense.Category,
+            expense.Source, occurrence.SlotAnchor!.Value);
+    }
 
     private static CommitmentChangeResponse ToChangeResponse(
         CommitmentChangeDetection detection,

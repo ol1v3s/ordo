@@ -8,6 +8,7 @@ import StatusMessage from "../../../shared/ui/StatusMessage";
 import CommitmentEvidence from "../components/CommitmentEvidence";
 import CommitmentChangeReview from "../components/CommitmentChangeReview";
 import CommitmentForm from "../components/CommitmentForm";
+import CommitmentPayments from "../components/CommitmentPayments";
 import HistoryDisclosure from "../components/HistoryDisclosure";
 import { useCommitments } from "../hooks/useCommitments";
 import { cadenceLabel, evidenceRuleLabel, formatDate, formatDerivedMoney, formatMoney, lifecycleLabel, weekdayLabel } from "../utils/formatCommitments";
@@ -77,12 +78,13 @@ function CandidateRow({ candidate, dismissed, state, task, disabled, onOpen, onC
   );
 }
 
-function ConfirmedCommitmentRow({ commitment, state, task, disabled, onOpen, onCancel, onDraftChange, onSubmit, onLifecycle }) {
+function ConfirmedCommitmentRow({ commitment, state, task, disabled, onOpen, onCancel, onDraftChange, onSubmit, onLifecycle, onUnlink }) {
   const { t } = useTranslation("commitments");
   const { locale } = useLocale();
   const confirmRef = useRef(null);
   const editing = task?.mode === "edit" && task.key === commitment.id;
   const ending = task?.mode === "end" && task.key === commitment.id && task.lifecycle === commitment.lifecycle;
+  const unlinking = task?.mode === "unlink" && task.key === commitment.id ? task.expenseId : null;
   const busy = Boolean(state.busyKey) || state.loading;
   const name = commitment.name;
   useEffect(() => { if (ending) confirmRef.current?.focus(); }, [ending]);
@@ -92,7 +94,7 @@ function ConfirmedCommitmentRow({ commitment, state, task, disabled, onOpen, onC
   const end = { key: "end", label: t("saved.endLabel", { name }), text: t("saved.end"), className: "button-ghost", disabled, onSelect: (trigger) => onOpen({ mode: "end", key: commitment.id, lifecycle: commitment.lifecycle }, trigger) };
   const items = commitment.lifecycle === "active" ? [edit, pause, end] : commitment.lifecycle === "paused" ? [edit, end] : [edit, pause];
   // Row actions stay unmounted during this record's own task, as the footer buttons did.
-  const actions = editing || ending ? null : <>
+  const actions = editing || ending || unlinking !== null ? null : <>
     {commitment.lifecycle !== "active" && <button type="button" disabled={disabled} aria-label={t("saved.reactivateLabel", { name })} onClick={() => onLifecycle(commitment.id, "active")}>{t("saved.reactivate")}</button>}
     <RowActionsMenu triggerLabel={t("actions.menuLabel", { name })} items={items} />
   </>;
@@ -111,6 +113,8 @@ function ConfirmedCommitmentRow({ commitment, state, task, disabled, onOpen, onC
           <div><dt>{t("saved.recordsUsed")}</dt><dd>{t("saved.linkedExpenses", { count: commitment.evidence.length })}</dd></div>
         </dl>
         <CommitmentEvidence evidence={commitment.evidence} heading={t("saved.recordsUsed")} />
+        <CommitmentPayments payments={commitment.payments} confirmingExpenseId={unlinking} disabled={disabled} busy={busy} confirmDisabled={busy || Boolean(state.loadError)}
+          onAsk={(expenseId, trigger) => onOpen({ mode: "unlink", key: commitment.id, expenseId }, trigger)} onConfirm={(expenseId) => onUnlink(commitment.id, expenseId)} onCancel={onCancel} />
       </details>
       {editing ? (
         <CommitmentForm model={task.model} submitLabel={t("saved.saveChanges")} busy={busy} submitDisabled={Boolean(state.loadError)} initialDraft={task.draft} onDraftChange={onDraftChange} onSubmit={(payload) => onSubmit(() => state.updateCommitment(commitment.id, payload))} onCancel={onCancel} />
@@ -154,7 +158,9 @@ export default function CommitmentsPage() {
     if (!activeTask || activeTask.mode === "change-end") return;
     const present = activeTask.mode === "confirm"
       ? state.candidates.some((candidate) => candidate.fingerprint === activeTask.key)
-      : state.commitments.some((commitment) => commitment.id === activeTask.key && (activeTask.mode !== "end" || commitment.lifecycle === activeTask.lifecycle));
+      : state.commitments.some((commitment) => commitment.id === activeTask.key
+        && (activeTask.mode !== "end" || commitment.lifecycle === activeTask.lifecycle)
+        && (activeTask.mode !== "unlink" || commitment.payments?.some((payment) => payment.expenseId === activeTask.expenseId)));
     if (!present) setActiveTask(null);
   }, [activeTask, state.candidates, state.commitments]);
 
@@ -207,6 +213,14 @@ export default function CommitmentsPage() {
     document.getElementById(result ? "confirmed-heading" : "commitments-feedback")?.focus();
   }
 
+  async function unlink(id, expenseId) {
+    // Success has no body (204); only a failure returns null.
+    const result = await state.unlinkPayment(id, expenseId);
+    if (result !== null) setActiveTask(null);
+    // The feedback area holds the notice or the error.
+    document.getElementById("commitments-feedback")?.focus();
+  }
+
   async function decide(fingerprint, reconsider) {
     await (reconsider ? state.reconsiderCandidate(fingerprint) : state.dismissCandidate(fingerprint));
     // These endpoints return 204. The hook owns success/error interpretation;
@@ -220,7 +234,7 @@ export default function CommitmentsPage() {
   }
 
   function savedRow(commitment) {
-    return <ConfirmedCommitmentRow key={commitment.id} commitment={commitment} state={state} task={activeTask} disabled={disabled} onOpen={openTask} onCancel={cancelTask} onDraftChange={saveDraft} onSubmit={submit} onLifecycle={lifecycle} />;
+    return <ConfirmedCommitmentRow key={commitment.id} commitment={commitment} state={state} task={activeTask} disabled={disabled} onOpen={openTask} onCancel={cancelTask} onDraftChange={saveDraft} onSubmit={submit} onLifecycle={lifecycle} onUnlink={unlink} />;
   }
 
   function candidateRow(candidate, dismissed = false) {
@@ -260,7 +274,8 @@ export default function CommitmentsPage() {
         </section>
         {["paused", "ended"].map((kind) => {
           const commitments = state.commitments.filter((commitment) => commitment.lifecycle === kind);
-          const locked = commitments.some((commitment) => ((activeTask?.mode === "edit" || activeTask?.mode === "end") && activeTask.key === commitment.id) || state.busyKey === `lifecycle:${commitment.id}`);
+          const locked = commitments.some((commitment) => (["edit", "end", "unlink"].includes(activeTask?.mode) && activeTask.key === commitment.id)
+            || state.busyKey === `lifecycle:${commitment.id}` || state.busyKey?.startsWith(`unlink:${commitment.id}:`));
           return commitments.length > 0 && <HistoryDisclosure key={kind} headingId={`commitments-${kind}-heading`} panelId={`commitments-${kind}-panel`} lockNoteId={`commitments-${kind}-lock-note`}
             title={t(`history.${kind}`)} count={commitments.length} open={historyOpen[kind] || locked} locked={locked} onToggle={() => setHistory(kind, !historyOpen[kind])}>
             <div role="group" aria-label={t(`history.${kind}`)} className="commitment-history__group">
