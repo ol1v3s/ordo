@@ -24,6 +24,13 @@ the permanent, complete archive.
 
 ## History
 
+### 2026-12-08 — Search finds categories by the name shown
+
+[Issue #378](https://github.com/OL1V3S/ordo/issues/378)
+
+- Transactions search finds built-in categories by their English or Spanish name ("groceries", "supermercado") on web and iPhone.
+- Stored values still match and no data changes. A short term can return a whole category (for example "super").
+
 ### 2026-12-07 — Food category now reads Groceries
 
 [Issue #375](https://github.com/OL1V3S/ordo/issues/375) · [PR #376](https://github.com/OL1V3S/ordo/pull/376)
@@ -156,10 +163,3 @@ the permanent, complete archive.
 
 - A correct password on an unconfirmed account now gets the same "incorrect email or password" answer as a wrong password, on all three sign-in endpoints. No email is sent from sign-in.
 - Web and iOS show a neutral "Just created an account? Confirm your email first." hint with an inline "Resend confirmation email" button after any such failure.
-
-### 2026-10-24 — Registration no longer reveals existing accounts
-
-[PR #317](https://github.com/OL1V3S/ordo/pull/317) · [Issue #300](https://github.com/OL1V3S/ordo/issues/300)
-
-- Registering with an email that already has an account returns the same `200` (or `503` when email fails) as a new registration. The owner gets a fixed "someone tried to create an account" email (English/Spanish, plain sign-in and forgot-password links, no token); the account is never changed. Weak-password `400` errors are unchanged.
-- New in-memory registration limiter (global and per email, code defaults, no new settings) runs before the account check and returns the same `429` for everyone. Web and iOS now show "Too many requests" for it.

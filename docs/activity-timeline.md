@@ -37,7 +37,12 @@ returned to Home.
 - Optional filters, all additive; absent means the unfiltered read. Filters only
   narrow the owner's own rows and carry no owner:
   - `q`: case-insensitive substring over the description and, for expenses, the
-    category. Trimmed; empty after trimming means absent; at most 100 characters;
+    category. A built-in category matches by its stored value or by its English or
+    Spanish name, whatever the app language (`groceries` and `supermercado` find
+    `food`; `sin categoria` finds `uncategorized`). Names apply when the trimmed,
+    lower-cased stored value is a built-in key (`CategorySearchNames.cs`). Any part
+    of a name matches, so a short term can return a whole category. No synonyms.
+    Trimmed; empty after trimming means absent; at most 100 characters;
     repeated values are rejected (`400` `activity_timeline_search_invalid`). Case
     folding is `ToLowerInvariant` on the term and `lower()` in the database, so
     accented text matches case-insensitively (for example "CAFÉ" for "café");

@@ -109,6 +109,42 @@ public sealed class PostgreSqlActivityTimelineTests
     }
 
     [PostgreSqlFact]
+    public async Task Category_name_search_translates_on_PostgreSQL_with_filters_and_paging()
+    {
+        await using var app = new PostgreSqlFinancialApiTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("postgres-timeline-category-names@example.com");
+        using var other = await app.CreateAuthenticatedUserAsync("postgres-timeline-category-names-other@example.com");
+        var padded = await app.SeedExpenseAsync(owner.Id, "Padded", 1m, new(2026, 9, 10), " Food ");
+        var plain = await app.SeedExpenseAsync(owner.Id, "Plain", 1m, new(2026, 9, 11), "food");
+        var late = await app.SeedExpenseAsync(owner.Id, "Late", 1m, new(2026, 10, 5), "FOOD");
+        var uncategorized = await app.SeedExpenseAsync(owner.Id, "None", 1m, new(2026, 9, 12), "uncategorized");
+        await app.SeedExpenseAsync(owner.Id, "Custom", 1m, new(2026, 9, 13), "fast food");
+        var refund = await app.SeedInflowAsync(owner.Id, "Supermercado refund", 1m, new(2026, 9, 11));
+        await app.SeedExpenseAsync(other.Id, "Foreign", 1m, new(2026, 9, 11), "food");
+
+        async Task<(string Kind, int Id)[]> SearchAsync(string query) =>
+            ActivityTimelineTestClient.Keys(await ActivityTimelineTestClient.ReadAsync(owner.Client, query));
+
+        Assert.Equal(
+            [("expense", late.Id), ("expense", plain.Id), ("expense", padded.Id)],
+            await SearchAsync("?q=GROCERIES"));
+        Assert.Equal(
+            [("expense", uncategorized.Id)],
+            await SearchAsync("?q=" + Uri.EscapeDataString("sin categor\u00eda")));
+        Assert.Equal(
+            [("expense", plain.Id), ("expense", padded.Id)],
+            await SearchAsync("?q=groceries&kind=expense&from=2026-09-10&to=2026-09-30"));
+
+        const string filter = "&q=supermercado&from=2026-09-01&to=2026-09-30";
+        var everything = await SearchAsync("?limit=100" + filter);
+        Assert.Equal(
+            [("expense", plain.Id), ("account_inflow", refund.Id), ("expense", padded.Id)],
+            everything);
+        var walked = await ActivityTimelineTestClient.WalkAsync(owner.Client, 1, filter);
+        Assert.Equal(everything, walked.Keys);
+    }
+
+    [PostgreSqlFact]
     public async Task Amounts_stay_exact_and_legacy_zero_or_negative_expenses_are_not_repaired()
     {
         await using var app = new PostgreSqlFinancialApiTestApplication();

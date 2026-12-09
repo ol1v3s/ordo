@@ -437,6 +437,109 @@ public sealed class ActivityTimelineApiTests
     }
 
     [Fact]
+    public async Task Search_matches_built_in_categories_by_the_name_shown_and_by_stored_value()
+    {
+        await using var app = new ActivityTimelineTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("timeline-category-names@example.com");
+        string[] keys = ["food", "transport", "bills", "entertainment", "other", "uncategorized"];
+        for (var index = 0; index < keys.Length; index++)
+            await app.SeedExpenseAsync(owner.Id, $"Row {index}", 1m, new(2026, 9, 1 + index), keys[index]);
+
+        (string Term, string? Key)[] cases =
+        [
+            ("groceries", "food"), ("supermercado", "food"), ("grocer", "food"), ("mercado", "food"),
+            ("GROCERIES", "food"), ("SuperMercado", "food"), ("food", "food"),
+            ("transport", "transport"), ("transporte", "transport"),
+            ("bills", "bills"), ("servicios", "bills"),
+            ("entertainment", "entertainment"), ("entretenimiento", "entertainment"),
+            ("other", "other"), ("otra", "other"),
+            ("uncategorized", "uncategorized"), ("sin categor\u00eda", "uncategorized"),
+            ("SIN CATEGOR\u00cdA", "uncategorized"), ("sin categoria", "uncategorized"),
+            // No synonyms and no general accent folding.
+            ("grocery", null), ("entretenimi\u00e9nto", null)
+        ];
+
+        foreach (var (term, key) in cases)
+        {
+            var expected = key is null ? "" : $"Row {Array.IndexOf(keys, key)}";
+            var actual = await DescriptionsAsync(owner.Client, "?q=" + Uri.EscapeDataString(term));
+            Assert.Equal($"{term}: {expected}", $"{term}: {string.Join(", ", actual)}");
+        }
+    }
+
+    [Fact]
+    public async Task Category_name_search_keeps_custom_categories_cash_in_owner_scope_and_paging()
+    {
+        await using var app = new ActivityTimelineTestApplication();
+        using var owner = await app.CreateAuthenticatedUserAsync("timeline-category-scope@example.com");
+        using var other = await app.CreateAuthenticatedUserAsync("timeline-category-scope-other@example.com");
+        await app.SeedExpenseAsync(owner.Id, "Padded", 1m, new(2026, 9, 1), " Food ");
+        await app.SeedExpenseAsync(owner.Id, "Capitals", 1m, new(2026, 9, 2), "FOOD");
+        await app.SeedExpenseAsync(owner.Id, "Plain", 1m, new(2026, 9, 3), "food");
+        await app.SeedExpenseAsync(owner.Id, "Custom lookalike", 1m, new(2026, 9, 4), "fast food");
+        await app.SeedExpenseAsync(owner.Id, "Custom named", 1m, new(2026, 9, 5), "groceries");
+        await app.SeedInflowAsync(owner.Id, "Groceries refund", 1m, new(2026, 9, 3));
+        await app.SeedInflowAsync(owner.Id, "Salary", 1m, new(2026, 9, 3));
+        await app.SeedExpenseAsync(other.Id, "Foreign", 1m, new(2026, 9, 3), "food");
+
+        Assert.Equal(
+            ["Custom named", "Plain", "Groceries refund", "Capitals", "Padded"],
+            await DescriptionsAsync(owner.Client, "?q=groceries"));
+        Assert.Equal(["Plain", "Capitals", "Padded"], await DescriptionsAsync(owner.Client, "?q=supermercado"));
+        Assert.Equal(
+            ["Custom lookalike", "Plain", "Capitals", "Padded"],
+            await DescriptionsAsync(owner.Client, "?q=food"));
+        Assert.Equal(["Custom lookalike"], await DescriptionsAsync(owner.Client, "?q=fast"));
+        Assert.Equal(["Groceries refund"], await DescriptionsAsync(owner.Client, "?q=groceries&kind=account_inflow"));
+
+        const string filter = "&q=groceries&from=2026-09-02&to=2026-09-04";
+        var everything = ActivityTimelineTestClient.Keys(
+            await ActivityTimelineTestClient.ReadAsync(owner.Client, "?limit=100" + filter));
+        var walked = await ActivityTimelineTestClient.WalkAsync(owner.Client, 1, filter);
+        Assert.Equal(3, everything.Length);
+        Assert.Equal(everything, walked.Keys);
+    }
+
+    [Fact]
+    public void Category_search_names_match_the_web_and_iOS_catalogs()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !Directory.Exists(Path.Combine(directory.FullName, "ios")))
+            directory = directory.Parent;
+        Assert.NotNull(directory);
+        JsonElement Read(params string[] path) => JsonSerializer.Deserialize<JsonElement>(
+            File.ReadAllText(Path.Combine([directory.FullName, .. path])));
+
+        var keys = CategorySearchNames.ByKey.Keys.Order(StringComparer.Ordinal).ToArray();
+        var ios = Read("ios", "Ordo", "Resources", "Localizable.xcstrings").GetProperty("strings");
+        Assert.Equal(
+            keys,
+            ios.EnumerateObject()
+                .Where(value => value.Name.StartsWith("category.", StringComparison.Ordinal))
+                .Select(value => value.Name["category.".Length..])
+                .Order(StringComparer.Ordinal));
+
+        foreach (var language in new[] { "en", "es" })
+        {
+            var web = Read("frontend", "src", "shared", "localization", "locales", language, "activity.json")
+                .GetProperty("categories");
+            Assert.Equal(keys, web.EnumerateObject().Select(value => value.Name).Order(StringComparer.Ordinal));
+            foreach (var key in keys)
+            {
+                var label = web.GetProperty(key).GetString()!;
+                Assert.Contains(label, CategorySearchNames.ByKey[key]);
+                Assert.Equal(label, ios.GetProperty($"category.{key}").GetProperty("localizations")
+                    .GetProperty(language).GetProperty("stringUnit").GetProperty("value").GetString());
+            }
+        }
+
+        // Nothing beyond the two catalog labels, except the unaccented Spanish spelling.
+        foreach (var key in keys)
+            Assert.Equal(key == "uncategorized" ? 3 : 2, CategorySearchNames.ByKey[key].Length);
+        Assert.Contains("Sin categoria", CategorySearchNames.ByKey["uncategorized"]);
+    }
+
+    [Fact]
     public async Task Search_treats_percent_and_underscore_literally()
     {
         await using var app = new ActivityTimelineTestApplication();
