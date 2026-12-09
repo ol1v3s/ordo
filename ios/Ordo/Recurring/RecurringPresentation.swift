@@ -119,6 +119,10 @@ struct RecurringPresenter {
         value == "sunflower_pdf" ? l10n.string(.commitmentsEvidenceSourcesSunflowerPdf) : l10n.string(.commitmentsEvidenceSourcesManual)
     }
 
+    func unlinkLabel(_ payment: CommitmentEvidence) -> String {
+        l10n.string(.commitmentsPaymentsUnlinkLabel, payment.text, date(payment.date))
+    }
+
     func linkedExpenses(_ count: Int) -> String {
         l10n.string(count == 1 ? .commitmentsSavedLinkedExpensesOne : .commitmentsSavedLinkedExpensesOther, String(count))
     }
@@ -194,6 +198,7 @@ struct RecurringPresenter {
     static func noticeKey(_ notice: RecurringViewModel.Notice) -> L10nKey {
         switch notice {
         case .confirmed: .commitmentsFeedbackNoticesConfirmed
+        case .paymentUnlinked: .commitmentsFeedbackNoticesPaymentUnlinked
         case .dismissed: .commitmentsFeedbackNoticesDismissed
         case .reconsidered: .commitmentsFeedbackNoticesReconsidered
         case .lifecycle: .commitmentsFeedbackNoticesLifecycle
@@ -213,7 +218,7 @@ struct RecurringPresenter {
     static func noticeTone(_ notice: RecurringViewModel.Notice) -> StatusTone {
         switch notice {
         case .confirmed, .dismissed, .reconsidered, .lifecycle, .updated, .amountAccepted, .timingAccepted, .markedEnded,
-             .keptActive, .keptCurrent, .changeReconsidered: .success
+             .keptActive, .keptCurrent, .changeReconsidered, .paymentUnlinked: .success
         case .checked, .refreshFailedAfterWrite: .warning
         case .error: .danger
         }
@@ -222,7 +227,7 @@ struct RecurringPresenter {
     static func noticeIcon(_ notice: RecurringViewModel.Notice) -> String {
         switch notice {
         case .confirmed, .dismissed, .reconsidered, .lifecycle, .updated, .amountAccepted, .timingAccepted, .markedEnded,
-             .keptActive, .keptCurrent, .changeReconsidered: "checkmark.circle"
+             .keptActive, .keptCurrent, .changeReconsidered, .paymentUnlinked: "checkmark.circle"
         case .checked, .refreshFailedAfterWrite, .error: "exclamationmark.triangle"
         }
     }

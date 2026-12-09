@@ -24,6 +24,13 @@ the permanent, complete archive.
 
 ## History
 
+### 2026-12-08 — Unlink a recurring expense payment at any time
+
+[Issue #377](https://github.com/OL1V3S/ordo/issues/377) · [PR #380](https://github.com/OL1V3S/ordo/pull/380)
+
+- Each recurring expense lists its linked payments, newest first, on web and iPhone.
+- Unlink asks first and removes only the link. The transaction and totals stay.
+
 ### 2026-12-08 — Search finds categories by the name shown
 
 [Issue #378](https://github.com/OL1V3S/ordo/issues/378) · [PR #379](https://github.com/OL1V3S/ordo/pull/379)
@@ -156,10 +163,3 @@ the permanent, complete archive.
 
 - The API now rejects access tokens whose `iss` is not `ordo-api` or whose `aud` does not include `ordo-clients` (phase 2 of #301). Tokens from before phase 1 carry neither and get `401`; web and iOS refresh or sign in again.
 - Signature, lifetime and clock-skew checks are unchanged. No config, schema, web or iOS change.
-
-### 2026-11-02 — Sign-in no longer reveals unconfirmed accounts
-
-[PR #320](https://github.com/OL1V3S/ordo/pull/320) · [Issue #318](https://github.com/OL1V3S/ordo/issues/318)
-
-- A correct password on an unconfirmed account now gets the same "incorrect email or password" answer as a wrong password, on all three sign-in endpoints. No email is sent from sign-in.
-- Web and iOS show a neutral "Just created an account? Confirm your email first." hint with an inline "Resend confirmation email" button after any such failure.

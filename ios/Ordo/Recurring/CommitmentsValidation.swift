@@ -5,7 +5,8 @@ import Foundation
 /// Structural failures make the whole response malformed (nothing is shown, nothing is guessed): a
 /// body of the wrong shape, a candidate without a 64-character lowercase-hex `fingerprint` or a string
 /// `description`, a commitment without a valid GUID `id`, a string `name` or a known `lifecycle`,
-/// `evidence` that is not an array, an evidence row without a positive integer `expenseId`.
+/// `evidence` or a present `payments` that is not an array, a row of either without a positive integer
+/// `expenseId`.
 /// Everything else degrades per field. Candidate and evidence amounts are fixed two-decimal strings
 /// (`Money.parse`); commitment amounts are JSON numbers read as `Decimal`, never `Double`.
 /// `algorithmVersion`, timestamps and unknown keys are never decoded.
@@ -112,7 +113,7 @@ enum CommitmentsValidation {
         enum Keys: String, CodingKey {
             case id, name, category, lifecycle, cadence, timingKind, expectedDayOfWeek, expectedDay, expectedMonth
             case windowBeforeDays, windowAfterDays, amountMode, expectedAmount, expectedMinimumAmount
-            case expectedMaximumAmount, evidence
+            case expectedMaximumAmount, evidence, payments
         }
         let commitment: RecurringCommitment
         init(from decoder: Decoder) throws {
@@ -124,6 +125,8 @@ enum CommitmentsValidation {
                 throw ParseError.malformed
             }
             let evidence = try c.decode([RawEvidence].self, forKey: .evidence).map(\.evidence)
+            // Absent from an older server; a present list is read as strictly as `evidence`.
+            let payments = try c.decodeIfPresent([RawEvidence].self, forKey: .payments)?.map(\.evidence) ?? []
             func number(_ key: Keys) -> CommitmentMoney {
                 PaychecksValidation.money(from: try? c.decode(Decimal.self, forKey: key))
             }
@@ -142,7 +145,8 @@ enum CommitmentsValidation {
                 windowBeforeDays: try? c.decode(Int.self, forKey: .windowBeforeDays),
                 windowAfterDays: try? c.decode(Int.self, forKey: .windowAfterDays))
             commitment = RecurringCommitment(id: id, name: name, category: (try? c.decode(String.self, forKey: .category)) ?? "",
-                                             lifecycle: lifecycle, timing: timing, amount: amount, evidence: evidence)
+                                             lifecycle: lifecycle, timing: timing, amount: amount, evidence: evidence,
+                                             payments: payments)
         }
     }
 

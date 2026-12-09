@@ -1161,6 +1161,101 @@ public sealed class CommitmentsApiTests
     }
 
     [Fact]
+    public async Task Commitment_reads_list_only_the_owners_recorded_payments_newest_first()
+    {
+        var (app, owner, commitmentId, confirmation) = await SeedDuePaymentAsync("payment-list@example.com");
+        await using var _ = app;
+        using var __ = owner;
+        using var other = await app.CreateAuthenticatedUserAsync("payment-list-other@example.com");
+        var theirs = await app.SeedExpenseAsync(other.Id, "theirs", 10m, new DateOnly(2026, 5, 10), "misc");
+        var older = await app.SeedExpenseAsync(owner.Id, "OLD CARD", 11m, new DateOnly(2026, 4, 10), "misc");
+        var newer = await app.SeedExpenseAsync(owner.Id, "CARD 1", 12m, new DateOnly(2026, 8, 11), "misc");
+        Assert.Empty((await ReadCommitmentAsync(owner.Client)).GetProperty("payments").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Created, (await LinkAsync(owner.Client, commitmentId, newer.Id)).StatusCode);
+        using (var scope = app.Services.CreateScope())
+        {
+            var context = scope.ServiceProvider.GetRequiredService<BudgetContext>();
+            context.CommitmentOccurrences.AddRange(
+                new CommitmentOccurrence
+                {
+                    CommitmentId = commitmentId,
+                    ExpenseId = older.Id,
+                    Kind = CommitmentOccurrenceKind.RecordedPayment,
+                    SlotAnchor = new DateOnly(2026, 4, 10)
+                },
+                // A link to another user's transaction must never be shown.
+                new CommitmentOccurrence
+                {
+                    CommitmentId = commitmentId,
+                    ExpenseId = theirs.Id,
+                    Kind = CommitmentOccurrenceKind.RecordedPayment,
+                    SlotAnchor = new DateOnly(2026, 5, 10)
+                });
+            await context.SaveChangesAsync();
+        }
+
+        var commitment = await ReadCommitmentAsync(owner.Client);
+        var payments = commitment.GetProperty("payments").EnumerateArray().ToArray();
+        Assert.Equal([newer.Id, older.Id], payments.Select(value => value.GetProperty("expenseId").GetInt32()));
+        Assert.Equal("2026-08-11", payments[0].GetProperty("date").GetString());
+        Assert.Equal("2026-08-10", payments[0].GetProperty("slotAnchor").GetString());
+        Assert.Equal("12.00", payments[0].GetProperty("amount").GetString());
+        Assert.Equal("CARD 1", payments[0].GetProperty("description").GetString());
+        Assert.Equal("misc", payments[0].GetProperty("category").GetString());
+        Assert.Equal("manual", payments[0].GetProperty("source").GetString());
+        Assert.Equal(confirmation.Select(value => value.Id), commitment.GetProperty("evidence").EnumerateArray()
+            .Select(value => value.GetProperty("expenseId").GetInt32()));
+
+        var update = await owner.Client.PutAsJsonAsync($"/api/commitments/{commitmentId}", new
+        {
+            name = "Membership",
+            category = "bills",
+            cadence = "monthly",
+            timingKind = "dayOfMonth",
+            expectedDay = 10,
+            windowBeforeDays = 2,
+            windowAfterDays = 2,
+            amountMode = "fixed",
+            expectedAmount = 10m
+        });
+        update.EnsureSuccessStatusCode();
+        Assert.Equal(2, (await update.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("payments").GetArrayLength());
+        var lifecycle = await owner.Client.PatchAsJsonAsync(
+            $"/api/commitments/{commitmentId}/lifecycle", new { lifecycle = "paused" });
+        lifecycle.EnsureSuccessStatusCode();
+        Assert.Equal(2, (await lifecycle.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("payments").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Unlinking_a_listed_payment_removes_it_and_returns_the_due_row()
+    {
+        var (app, owner, commitmentId, _) = await SeedDuePaymentAsync("payment-due-return@example.com");
+        await using var ___ = app;
+        using var __ = owner;
+        var chosen = await app.SeedExpenseAsync(owner.Id, "CARD 1", 10m, new DateOnly(2026, 8, 11), "misc");
+        async Task<Guid[]> DueAsync() =>
+            (await owner.Client.GetFromJsonAsync<JsonElement>("/api/home?activityThroughDate=2026-08-12"))
+                .GetProperty("commitmentDueAttention").GetProperty("items").EnumerateArray()
+                .Select(value => value.GetProperty("commitmentId").GetGuid()).ToArray();
+        Assert.Equal([commitmentId], await DueAsync());
+
+        Assert.Equal(HttpStatusCode.Created, (await LinkAsync(owner.Client, commitmentId, chosen.Id)).StatusCode);
+        Assert.Empty(await DueAsync());
+        var listed = Assert.Single((await ReadCommitmentAsync(owner.Client)).GetProperty("payments").EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.Client.DeleteAsync(
+            $"/api/commitments/{commitmentId}/payments/{listed.GetProperty("expenseId").GetInt32()}")).StatusCode);
+        Assert.Empty((await ReadCommitmentAsync(owner.Client)).GetProperty("payments").EnumerateArray());
+        Assert.Equal([commitmentId], await DueAsync());
+        using var scope = app.Services.CreateScope();
+        Assert.True(await scope.ServiceProvider.GetRequiredService<BudgetContext>()
+            .Expenses.AnyAsync(value => value.Id == chosen.Id));
+    }
+
+    private static async Task<JsonElement> ReadCommitmentAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/commitments")).EnumerateArray().Single();
+
+    [Fact]
     public async Task Editing_a_linked_expense_keeps_the_link_and_bumps_its_evidence_revision()
     {
         var (app, owner, commitmentId, _) = await SeedDuePaymentAsync("payment-edit@example.com");

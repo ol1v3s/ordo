@@ -19,6 +19,8 @@ import Testing
         case .confirm(_, let body), .dismiss(_, let body), .reconsider(_, let body), .lifecycle(_, _, let body),
              .update(_, let body), .change(_, _, _, _, let body):
             String(decoding: body, as: UTF8.self)
+        case .unlinkPayment:
+            ""
         }
     }
 

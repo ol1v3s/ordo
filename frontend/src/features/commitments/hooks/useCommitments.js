@@ -170,6 +170,11 @@ export function useCommitments() {
       () => commitmentsApi.updateLifecycle(id, lifecycle),
       "feedback.notices.lifecycle"
     ),
+    unlinkPayment: (id, expenseId) => perform(
+      `unlink:${id}:${expenseId}`,
+      () => commitmentsApi.unlinkPayment(id, expenseId),
+      "feedback.notices.paymentUnlinked"
+    ),
     acceptAmountChange: (id, fingerprint) => perform(
       `change:amount:accept:${id}:${fingerprint}`,
       () => commitmentsApi.acceptAmountChange(id, fingerprint),

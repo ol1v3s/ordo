@@ -32,6 +32,7 @@
       "request_failed": "Algo salió mal. Inténtalo de nuevo."
     },
     "notices": {
+      "paymentUnlinked": "Vínculo eliminado.",
       "dismissed": "Posible gasto recurrente descartado. Puedes volver a revisarlo más abajo.",
       "reconsidered": "El posible gasto recurrente volvió a tu lista de revisión.",
       "confirmed": "Gasto recurrente confirmado.",
@@ -125,6 +126,13 @@
     "endPrompt": "¿Finalizar {{name}}? Se conservan sus datos guardados y los gastos vinculados. Puedes reactivarlo.",
     "confirmEnd": "Sí, finalizarlo",
     "cancelEnd": "Cancelar finalización"
+  },
+  "payments": {
+    "heading": "Transacciones vinculadas",
+    "unlink": "Desvincular",
+    "unlinkLabel": "Desvincular {{description}}, {{date}}",
+    "prompt": "¿Quitar este vínculo? La transacción se conserva.",
+    "cancel": "Cancelar"
   },
   "candidates": {
     "heading": "Posibles gastos recurrentes",

@@ -328,6 +328,8 @@ owner-scoped, `api/commitments`):
 `GET {id}/payment-candidates?slotAnchor=` lists candidates,
 `POST {id}/payments {expenseId, slotAnchor}` links (201, or 200 with
 `alreadyLinked`), and `DELETE {id}/payments/{expenseId}` unlinks (204).
+Commitment responses list linked payments (`payments`, read-only). Unlinking
+removes only the link: the Expense, totals and the paid rule are unchanged.
 Error codes: `commitment_not_found` (404); `commitment_not_active`,
 `payment_slot_unavailable`, `payment_expense_unavailable`, `payment_conflict`,
 `payment_link_protected` (409); `payment_request_invalid`,

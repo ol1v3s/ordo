@@ -47,7 +47,7 @@ struct RecurringView: View {
                 .sensoryFeedback(.success, trigger: model.notice) { _, notice in
                     switch notice {
                     case .confirmed?, .dismissed?, .reconsidered?, .lifecycle?, .updated?, .amountAccepted?, .timingAccepted?,
-                         .markedEnded?, .keptActive?, .keptCurrent?, .changeReconsidered?: true
+                         .markedEnded?, .keptActive?, .keptCurrent?, .changeReconsidered?, .paymentUnlinked?: true
                     default: false
                     }
                 }
