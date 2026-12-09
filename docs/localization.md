@@ -118,8 +118,10 @@ import/export them, but the runtime must not depend on a translation service.
   lower-cased field label. `AuthShell` moves focus on a view change (`focusKey`), not
   when the language changes the title.
 - Built-in categories show a localized label (`food` reads `Groceries` /
-  `Supermercado`); custom categories show as stored. Text search matches the stored
-  value. Changing that would change search semantics and needs a separate decision.
+  `Supermercado`); custom categories show as stored. Transactions search matches the
+  stored value and, for built-in categories, the English and Spanish names. A label
+  change must also update `backend/ActivityTimeline/CategorySearchNames.cs` (a backend
+  test checks this).
 - Import preview messages are keyed by backend code (`errors.*`, `confirmation.*`,
   `row.errorCodes.*`, `row.confirmationCodes.*`) and never by raw server text. A code
   without a catalog entry shows a readable fallback (the code with underscores

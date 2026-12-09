@@ -31,7 +31,8 @@ public static class ActivityFeedOrdering
 
 /// <summary>
 /// Optional narrowing filters. Search is a case-insensitive substring over the description and,
-/// for expenses, the category. Dates are inclusive stored-date bounds. Kind is one of the
+/// for expenses, the stored category or a built-in category's English or Spanish name
+/// (CategorySearchNames). Dates are inclusive stored-date bounds. Kind is one of the
 /// ActivityFeedOrdering kind constants; null means both.
 /// </summary>
 public sealed record ActivityFeedFilter(
@@ -122,9 +123,12 @@ public sealed class ActivityFeedReader(BudgetContext context) : IActivityFeedRea
             if (!string.IsNullOrEmpty(filter.Search))
             {
                 var term = filter.Search.ToLowerInvariant();
+                var namedCategories = CategorySearchNames.KeysMatching(term);
                 expenseQuery = expenseQuery.Where(value =>
                     value.Description.ToLower().Contains(term)
-                    || (value.Category != null && value.Category.ToLower().Contains(term)));
+                    || (value.Category != null
+                        && (value.Category.ToLower().Contains(term)
+                            || namedCategories.Contains(value.Category.Trim().ToLower()))));
                 inflowQuery = inflowQuery.Where(value => value.Description.ToLower().Contains(term));
             }
         }
