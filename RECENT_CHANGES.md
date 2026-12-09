@@ -26,7 +26,7 @@ the permanent, complete archive.
 
 ### 2026-12-08 — Unlink a recurring expense payment at any time
 
-[Issue #377](https://github.com/OL1V3S/ordo/issues/377)
+[Issue #377](https://github.com/OL1V3S/ordo/issues/377) · [PR #380](https://github.com/OL1V3S/ordo/pull/380)
 
 - Each recurring expense lists its linked payments, newest first, on web and iPhone.
 - Unlink asks first and removes only the link. The transaction and totals stay.
