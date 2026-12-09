@@ -26,7 +26,7 @@ the permanent, complete archive.
 
 ### 2026-12-08 — Search finds categories by the name shown
 
-[Issue #378](https://github.com/OL1V3S/ordo/issues/378)
+[Issue #378](https://github.com/OL1V3S/ordo/issues/378) · [PR #379](https://github.com/OL1V3S/ordo/pull/379)
 
 - Transactions search finds built-in categories by their English or Spanish name ("groceries", "supermercado") on web and iPhone.
 - Stored values still match and no data changes. A short term can return a whole category (for example "super").
