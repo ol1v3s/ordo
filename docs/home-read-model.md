@@ -185,7 +185,13 @@ makes only this family unavailable.
   read is unchanged), and links with `POST .../payments`. Home then re-reads and
   the row drops. A "Linked" notice carries Undo, which calls
   `DELETE .../payments/{expenseId}`, re-reads Home and shows "Link removed".
-  An unknown outcome blocks resubmitting until the picker is re-checked.
+  An unclear outcome (no answer or a server error) locks the choice and offers
+  Try again, Check again and Cancel. Try again re-sends the same expense and
+  anchor; a save or `alreadyLinked` shows "Linked" with Undo. Check again reads
+  `GET /api/commitments` and looks for that exact `expenseId` and `slotAnchor`
+  in the commitment's `payments`: found shows "Linked" with Undo; not found
+  reloads the list with "Not linked yet"; a failed check stays unclear. Cancel
+  is off while a link, Try again or Check is waiting.
 - Order: late first, then `windowEnd`, then anchor, then commitment ID. Cap 2.
 - Prefill description and category come from the latest confirmation Expense.
   Commitment change items still omit category and evidence.

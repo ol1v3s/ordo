@@ -16,7 +16,7 @@ import i18n from "../../shared/localization/i18n";
 
 vi.mock("../../features/home/api/homeApi", () => ({ homeApi: { getHome: vi.fn() } }));
 vi.mock("../../features/paychecks/api/paychecksApi", () => ({ paychecksApi: { getPaychecks: vi.fn(), getCandidates: vi.fn(), recordReceipt: vi.fn() } }));
-vi.mock("../../features/commitments/api/commitmentsApi", () => ({ commitmentsApi: { getPaymentCandidates: vi.fn(), linkPayment: vi.fn(), unlinkPayment: vi.fn() } }));
+vi.mock("../../features/commitments/api/commitmentsApi", () => ({ commitmentsApi: { getPaymentCandidates: vi.fn(), linkPayment: vi.fn(), unlinkPayment: vi.fn(), getCommitments: vi.fn() } }));
 vi.mock("../../features/expenses/api/expensesApi", () => ({ expensesApi: { create: vi.fn() } }));
 vi.mock("../../features/inflows/api/inflowsApi", () => ({ inflowsApi: { create: vi.fn(), getAll: vi.fn() } }));
 
@@ -855,6 +855,7 @@ describe("recording a due recurring expense from Home", () => {
       commitmentsApi.getPaymentCandidates.mockReset().mockResolvedValue(candidates);
       commitmentsApi.linkPayment.mockReset().mockResolvedValue({ data: { alreadyLinked: false } });
       commitmentsApi.unlinkPayment.mockReset().mockResolvedValue({});
+      commitmentsApi.getCommitments.mockReset();
     });
     const open = async (user) => {
       await user.click(await screen.findByRole("button", { name: "Link a transaction to Rent" }));
@@ -932,16 +933,62 @@ describe("recording a due recurring expense from Home", () => {
       await waitFor(() => expect(homeApi.getHome).toHaveBeenCalledTimes(2));
     });
 
-    it("keeps the picker on an unknown outcome and does not refresh Home", async () => {
-      commitmentsApi.linkPayment.mockRejectedValue(new Error("network"));
-      const user = userEvent.setup();
-      renderPage();
+    // Link Landlord (11) and get no answer back.
+    const linkUnclear = async (user) => {
       const area = await open(user);
       await user.click(await within(area).findByRole("radio", { name: /Landlord/ }));
+      commitmentsApi.linkPayment.mockRejectedValueOnce(new Error("network"));
       await user.click(within(area).getByRole("button", { name: "Link transaction" }));
-      expect(await screen.findByText(/couldn’t confirm whether the link was saved/)).toBeInTheDocument();
-      expect(within(area).getByRole("button", { name: "Check again" })).toBeInTheDocument();
+      await screen.findByText(/couldn’t confirm whether the link was saved/);
+      return area;
+    };
+    const expectLinkedWithUndo = async () => {
+      const notice = (await screen.findByText("Linked.")).closest("div[role=status]");
+      await waitFor(() => expect(notice).toHaveFocus());
+      expect(homeApi.getHome).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("group", { name: "Link a transaction to Rent" })).toBeNull();
+      return notice;
+    };
+
+    it("keeps the picker on an unknown outcome and does not refresh Home", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      const area = await linkUnclear(user);
+      expect(within(area).getByRole("button", { name: "Try again" })).toBeEnabled();
+      expect(within(area).getByRole("button", { name: "Check again" })).toBeEnabled();
+      expect(within(area).getByRole("button", { name: "Cancel" })).toBeEnabled();
+      expect(within(area).queryByRole("button", { name: "Link transaction" })).toBeNull();
       expect(homeApi.getHome).toHaveBeenCalledTimes(1);
+    });
+
+    it("Try again after an unknown outcome shows a focused Linked notice with working Undo", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      const area = await linkUnclear(user);
+      commitmentsApi.linkPayment.mockResolvedValueOnce({ data: { commitmentId: "c375a2a2-3f95-43b0-985e-a9360237b0b7",
+        expenseId: 11, slotAnchor: "2026-09-01", alreadyLinked: true } });
+      await user.click(within(area).getByRole("button", { name: "Try again" }));
+      expect(commitmentsApi.linkPayment).toHaveBeenLastCalledWith("c375a2a2-3f95-43b0-985e-a9360237b0b7", { expenseId: 11, slotAnchor: "2026-09-01" });
+      await expectLinkedWithUndo();
+      await user.click(screen.getByRole("button", { name: "Undo link to Rent" }));
+      expect(commitmentsApi.unlinkPayment).toHaveBeenCalledWith("c375a2a2-3f95-43b0-985e-a9360237b0b7", 11);
+      expect(await screen.findByText("Link removed.")).toBeInTheDocument();
+      expect(homeApi.getHome).toHaveBeenCalledTimes(3);
+    });
+
+    it("Check again finds the saved link and shows a focused Linked notice with working Undo", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      const area = await linkUnclear(user);
+      commitmentsApi.getCommitments.mockResolvedValueOnce({ data: [{ id: "c375a2a2-3f95-43b0-985e-a9360237b0b7", name: "Rent",
+        payments: [{ expenseId: 11, date: "2026-09-02", amount: "1200.00", description: "Landlord", category: "bills",
+          source: "manual", slotAnchor: "2026-09-01" }] }] });
+      await user.click(within(area).getByRole("button", { name: "Check again" }));
+      await expectLinkedWithUndo();
+      expect(commitmentsApi.linkPayment).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: "Undo link to Rent" }));
+      expect(commitmentsApi.unlinkPayment).toHaveBeenCalledWith("c375a2a2-3f95-43b0-985e-a9360237b0b7", 11);
+      expect(await screen.findByText("Link removed.")).toBeInTheDocument();
     });
 
     it("renders the Link action and notice in Spanish", async () => {
