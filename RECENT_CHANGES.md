@@ -24,6 +24,13 @@ the permanent, complete archive.
 
 ## History
 
+### 2026-12-10 — Try again and Check after an unclear Home link
+
+[Issue #383](https://github.com/OL1V3S/ordo/issues/383)
+
+- After an unclear link result on web Home, the picker offers Try again and Check again. If the link saved, Home shows "Linked." with Undo.
+- Check again looks for that exact link. If it isn't there, the list returns with "Not linked yet". A failed check stays unclear.
+
 ### 2026-12-08 — Unlink a recurring expense payment at any time
 
 [Issue #377](https://github.com/OL1V3S/ordo/issues/377) · [PR #380](https://github.com/OL1V3S/ordo/pull/380)
@@ -156,10 +163,3 @@ the permanent, complete archive.
 
 - Unknown emails and locked accounts now pay one dummy password hash at sign-in, so response time no longer shows whether an account exists. The stored hash of a locked account is still never checked.
 - `reset-password` answers an unknown email with the same `InvalidToken` error as a known email with a bad token. No config, schema, web or iOS change. Resend and forgot-password timing follow in a second PR.
-
-### 2026-11-02 — Access tokens must carry Ordo issuer and audience
-
-[PR #322](https://github.com/OL1V3S/ordo/pull/322) · [Issue #301](https://github.com/OL1V3S/ordo/issues/301)
-
-- The API now rejects access tokens whose `iss` is not `ordo-api` or whose `aud` does not include `ordo-clients` (phase 2 of #301). Tokens from before phase 1 carry neither and get `401`; web and iOS refresh or sign in again.
-- Signature, lifetime and clock-skew checks are unchanged. No config, schema, web or iOS change.
